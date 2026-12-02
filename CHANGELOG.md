@@ -4,6 +4,8 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-02
+
 ### Added
 
 - `ralph.sh` (claude engine): `RALPH_CODE_MODE=1` runs the implementation sessions in Claude Code's experimental [Code Mode](https://code.claude.com/docs/en/code-mode). ralph turns it on through the `env` block of `--settings`, the only way `claude -p` accepts it, in the same `--settings` as the `sail-guard` hook. The verifier and the route decision stay on the ordinary tools. Off by default. When Code Mode doesn't start, ralph prints the CLI's reason and the session goes on without it.
