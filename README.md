@@ -281,6 +281,7 @@ Laravel Sail projects: the suite runs **inside the container** (`vendor/bin/sail
 | `RALPH_ROUTE_URL` | API endpoint (default per API; `https://` only) |
 | `RALPH_ROUTE_MODEL` | The model that decides: `haiku` on claude; `gpt-6-luna` (openai) or `jev-latest` (jev) on the API |
 | `RALPH_ISOLATE` | Claude only. `1` (default): sessions skip your `~/.claude/` config (see below). `0`: load it, as before |
+| `RALPH_CODE_MODE` | Claude only. `1`: implementation sessions run in [Code Mode](https://code.claude.com/docs/en/code-mode), where Claude writes JavaScript that makes several tool calls in one step. Experimental and off by default; tested on Claude Code 2.1.334. If Code Mode doesn't start, ralph warns and the session uses the ordinary tools |
 
 During each session, ralph exports `RALPH_ENGINE`, `RALPH_PHASE_TITLE`, `RALPH_PHASE_NUM`, `RALPH_PHASE_TOTAL`, `RALPH_PHASE_ATTEMPT`, and `RALPH_PHASE_MAX_ATTEMPTS` — useful for notification hooks (e.g. n8n).
 

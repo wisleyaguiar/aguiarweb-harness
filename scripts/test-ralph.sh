@@ -92,13 +92,14 @@ if [ "$name" = "claude" ]; then
       --setting-sources) iso+="ss=$2 "; shift 2 ;;
       --strict-mcp-config) iso+="strict "; shift ;;
       --mcp-config) iso+="mcp=$2 "; shift 2 ;;
-      --settings) iso+="settings "; printf '%s' "$2" > "$state/claude_settings"; shift 2 ;;
+      --settings) iso+="settings "; settings="$2"; printf '%s' "$2" > "$state/claude_settings"; shift 2 ;;
       *) shift ;;
     esac
   done
   # Uma linha por chamada: "<route|verify|impl> <flags de isolamento>".
   kind=impl; [ "$verify" -eq 1 ] && kind=verify; [ "$route" -eq 1 ] && kind=route
   echo "$kind ${iso:-none}" >> "$state/claude_iso"
+  [ -z "${settings:-}" ] || printf '%s' "$settings" > "$state/claude_settings_$kind"
 elif [ "$name" = "agy" ]; then
   # agy -p: mesmo risco de stdin do claude -p.
   [ -t 0 ] || cat > /dev/null
@@ -522,6 +523,7 @@ run_ralph() {
     RALPH_ROUTE_URL="${CASE_ROUTE_URL:-}" \
     RALPH_ROUTE_MODEL="" \
     RALPH_ISOLATE="${CASE_ISOLATE:-}" \
+    RALPH_CODE_MODE="${CASE_CODE_MODE:-}" \
     MOCK_ROUTE="${CASE_MOCK_ROUTE:-ok}" \
     MOCK_API="${CASE_MOCK_API:-ok}" \
       bash "$RALPH" "$@" > "$dir/out.log" 2>&1
@@ -2003,6 +2005,19 @@ if case_enabled claude-isolate; then
   CASE_ISOLATE=0 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
   f="$d/state/claude_iso"
   assert_eq 5 "$(grep -c ' none$' "$f")" "RALPH_ISOLATE=0: nenhuma flag de isolamento"
+
+  # RALPH_CODE_MODE=1: env no mesmo --settings do hook, so na implementacao.
+  d=$(new_case claude-code-mode)
+  CASE_CODE_MODE=1 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
+  hook='"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"'"$ROOT"'/scripts/sail-guard.sh\""}]}]}'
+  assert_eq "{$hook,\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}}" \
+    "$(cat "$d/state/claude_settings_impl")" "RALPH_CODE_MODE=1: implementacao leva hook e env num so --settings"
+  assert_eq "{$hook}" "$(cat "$d/state/claude_settings_verify")" "RALPH_CODE_MODE=1: verificador sem Code Mode"
+
+  d=$(new_case claude-code-mode-noiso)
+  CASE_CODE_MODE=1 CASE_ISOLATE=0 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
+  assert_eq '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}' \
+    "$(cat "$d/state/claude_settings_impl")" "RALPH_CODE_MODE=1 com RALPH_ISOLATE=0: so o env"
 fi
 
 # ---------------------------------------------------------------------------
