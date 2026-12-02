@@ -136,6 +136,9 @@
 #                            settings, CLAUDE.md); vale so a config do
 #                            projeto, o .mcp.json da raiz quando existe e o
 #                            sail-guard.sh ao lado deste script. 0: le tudo
+#   RALPH_CODE_MODE          so claude. 1: a sessao de implementacao roda em
+#                            Code Mode (experimental; testado no Claude
+#                            Code 2.1.334). Default: 0
 #   RALPH_MAX_CYCLES         ciclos de correcao por fase (default: 3)
 #   RALPH_MAX_LIMIT_WAITS    esperas consecutivas por limite, por fase (default: 20)
 #   RALPH_LIMIT_WAIT_DEFAULT fallback de espera em segundos (default: 1800)
@@ -1935,7 +1938,7 @@ run_engine() {
   # CLAUDE.md de usuario (centenas de ferramentas e regras que nao sao do
   # projeto). O CLAUDE.md e o .claude/settings*.json do projeto continuam.
   # Checado a cada sessao: uma fase pode criar o .mcp.json.
-  local iso_args=()
+  local iso_args=() settings=""
   if [ "${RALPH_ISOLATE:-1}" != "0" ]; then
     iso_args=(--setting-sources "project,local" --strict-mcp-config)
     [ -f .mcp.json ] && iso_args+=(--mcp-config .mcp.json)
@@ -1943,8 +1946,14 @@ run_engine() {
     # volta por --settings quando o script esta ao lado deste.
     local guard
     guard="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sail-guard.sh"
-    [ -x "$guard" ] && iso_args+=(--settings "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"$(json_escape "$guard")\\\"\"}]}]}}")
+    [ -x "$guard" ] && settings="\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"$(json_escape "$guard")\\\"\"}]}]}"
   fi
+  # Code Mode (experimental): em `claude -p` so liga pelo bloco env do
+  # --settings; a variavel no shell e ignorada. So na implementacao.
+  if [ "${RALPH_CODE_MODE:-0}" = "1" ] && [[ "$mode" == "impl" ]]; then
+    settings="${settings:+$settings,}\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}"
+  fi
+  [ -n "$settings" ] && iso_args+=(--settings "{$settings}")
 
   while true; do
     local rc=0
@@ -2002,6 +2011,10 @@ run_engine() {
              | tee "$log_file" \
              | stream_watch "$LIVE_STATE" "${RALPH_PHASE_NUM:-0}" "$quiet" "$CURRENT_PHASE_FILE"; } &
         bg_wait $! || rc=$?
+        # O CLI abre o stream com um aviso e segue com as ferramentas comuns.
+        local cm_off
+        cm_off=$(head -n 5 "$log_file" 2>/dev/null | grep -o "Code Mode (experimental) isn't available[^\"]*" | head -n 1) || true
+        [ -n "$cm_off" ] && warn "$cm_off"
       fi
     fi
 
