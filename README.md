@@ -4,7 +4,7 @@
 
 > Fork of [beerandcodeteam/beer-and-code-harness](https://github.com/beerandcodeteam/beer-and-code-harness). Releases (`bc-harness--v*` tags) are published here, in [wisleyaguiar/aguiarweb-harness](https://github.com/wisleyaguiar/aguiarweb-harness); the original repository has no release tags.
 
-A plugin for [Claude Code](https://claude.com/claude-code), [OpenAI Codex](https://developers.openai.com/codex/), and [Google Antigravity](https://antigravity.google/) with commands, skills, agents, and scripts that take a project from idea to implementation in a structured way: formal specification, phased planning, and autonomous execution with mechanical validation — while keeping a human in control at every decision point.
+A plugin for [Claude Code](https://claude.com/claude-code), [OpenAI Codex](https://developers.openai.com/codex/), [Google Antigravity](https://antigravity.google/), and [OpenCode](https://opencode.ai/) with commands, skills, agents, and scripts that take a project from idea to implementation in a structured way: formal specification, phased planning, and autonomous execution with mechanical validation — while keeping a human in control at every decision point.
 
 The harness is **stack-agnostic**: language, framework, commands, and conventions are defined by the project's own documents (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, the `.spec/` chain), never by the harness.
 
@@ -77,6 +77,18 @@ agy plugin install ./aguiarweb-harness
 
 The root `plugin.json` and `hooks.json` are the Antigravity manifest and hooks; the same `skills/` and `agents/` are loaded, and `sail-guard` runs on `run_command`. Skills have the same names as the Codex column below, with the plugin prefix: `/bc-harness:bc-harness-plan`.
 
+### OpenCode
+
+Requires OpenCode 2.x. Install from the Git repository:
+
+```bash
+opencode plugin add github:wisleyaguiar/aguiarweb-harness
+```
+
+The root `package.json` and `opencode/index.ts` are the OpenCode package. It registers one slash command per workflow, with the names of the Codex column below and a slash: `/bc-harness-plan`. It also runs `sail-guard` before every shell command. A spec without a branch stays on the version it installed; run `opencode plugin update` to get a new release.
+
+Type the commands in the OpenCode interface. `opencode run` does not dispatch slash commands: it sends `/bc-harness-plan` to the model as plain text.
+
 | Workflow | Claude Code | Codex |
 |---|---|---|
 | Init router | `/bc-harness:init` | `$bc-harness-init` |
@@ -90,7 +102,7 @@ The root `plugin.json` and `hooks.json` are the Antigravity manifest and hooks; 
 
 The command sections below use the shorter Claude syntax; all hosts execute the same canonical workflow files.
 
-The workflows run only when you call them by name. Claude Code applies this to `/init`, `/plan`, `/ai-context`, and `/retro`; Codex and Antigravity apply it to every skill. The Antigravity docs don't list `disable-model-invocation`, but Antigravity CLI 1.4.7 honors it; the App and IDE are untested. On every host, `/init` hands off to the next `init` step itself.
+The workflows run only when you call them by name. Claude Code applies this to `/init`, `/plan`, `/ai-context`, and `/retro`; Codex and Antigravity apply it to every skill; OpenCode registers the workflows as commands, which only the user starts. The Antigravity docs don't list `disable-model-invocation`, but Antigravity CLI 1.4.7 honors it; the App and IDE are untested. On every host, `/init` hands off to the next `init` step itself.
 
 `ralph.sh` is a standalone bash script — copy or reference `scripts/ralph.sh` and run it directly in the target project's repository.
 
@@ -445,6 +457,7 @@ The two `/ai-context` writers run in parallel (disjoint files, read-only digest)
 .claude-plugin/plugin.json     Claude plugin manifest
 .codex-plugin/plugin.json      Codex plugin manifest
 plugin.json, hooks.json        Antigravity plugin manifest and hooks
+package.json, opencode/        OpenCode plugin package (slash commands, sail-guard)
 commands/
   init.md                      /init (diagnostic router)
   init/                        /init:project-description, user-stories,
@@ -454,7 +467,7 @@ commands/
   retro.md                     /retro (ralph run retrospective)
 agents/                        specifier, clarifier, planner, plan-reviewer,
                                ai-context-{inspector,core,docs}
-skills/                        Codex/Antigravity adapters for the 8 public workflows
+skills/                        Codex/Antigravity/OpenCode adapters for the 8 public workflows
 profiles/                      stack profiles read by the init:* commands
                                (laravel, wordpress, generic)
 scripts/
@@ -463,7 +476,7 @@ scripts/
   test-ralph.sh                red/green suite for ralph with a mock engine
   check-init-drift.sh          guards against textual drift of the rules
                                duplicated across the init commands
-  check-codex-plugin.sh        validates Claude/Codex/Antigravity manifests and skills
+  check-codex-plugin.sh        validates the 4 hosts' manifests and the skills
   check-shell.sh               bash -n + shellcheck over scripts/*.sh
 ```
 
@@ -478,7 +491,7 @@ scripts/check-shell.sh       # bash -n over all scripts + shellcheck when availa
 scripts/check-init-drift.sh  # verbatim anchors for the shared init:* rules
 ```
 
-[TESTING.md](TESTING.md) records what ran on real hosts (Claude Code, Codex, Antigravity) and what has not run live yet.
+[TESTING.md](TESTING.md) records what ran on real hosts (Claude Code, Codex, Antigravity, OpenCode) and what has not run live yet.
 
 About `check-init-drift.sh`: the four `commands/init/*.md` files **intentionally inline** the same interview, language, re-run, and staleness rules — plugin commands must be self-contained at runtime (they execute inside the developer's project, where the plugin root is not reachable via `@`-includes). The cost of that duplication is silent drift; the script makes drift loud.
 

@@ -1,0 +1,13 @@
+{
+  "name": "opencode-bc-harness",
+  "version": "0.12.0",
+  "description": "Beer and Code harness — structured project discovery, specification, planning, context, and validated autonomous execution.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./opencode/index.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  }
+}
