@@ -4,6 +4,8 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-06
+
 ### Added
 
 - OpenCode 2.x support. The root `package.json` and `opencode/index.ts` register the 8 workflows as slash commands (`/bc-harness-plan` and the others) and run `sail-guard` before every shell command. Install with `opencode plugin add github:wisleyaguiar/aguiarweb-harness`.
