@@ -10,8 +10,9 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 
 | Host | Version | Date | What ran | Result |
 |---|---|---|---|---|
+| OpenCode | 2.4.5 | 2026-12-06 | User report: a `/bc-harness-*` command typed in the OpenCode interface worked, with the plugin from the PR #25 branch. After the merge, the plugin installed with `github:wisleyaguiar/aguiarweb-harness` (from `main`) listed the 8 commands in `command.list`. | pass |
 | OpenCode | 2.4.5 | 2026-12-05 | Plugin installed from a `git+file://` copy of the repo, in a temp repo with a finished ralph run: `/bc-harness-retro` sent through the server route `session.command`; the session read `skills/bc-harness-retro/SKILL.md` and `commands/retro.md` from the OpenCode install directory and wrote the retrospective. On a local-path install, `command.list` showed the 8 commands. | pass |
-| OpenCode | 2.4.5 | 2026-12-05 | Same plugin, local path and git install, in a temp repo with `vendor/bin/sail`: the model received the sail-guard message for `php artisan migrate --pretend` (local path) and `php artisan about` (git install), and `echo hi` ran. Before the `rtk` prefix change, the hook received the command as `rtk php artisan …` on this machine and the guard let it pass; what added the prefix was not identified. | pass |
+| OpenCode | 2.4.5 | 2026-12-05 | Same plugin, local path and git install, in a temp repo with `vendor/bin/sail`: the model received the sail-guard message for `php artisan migrate --pretend` (local path) and `php artisan about` (git install), and `echo hi` ran. Before the `rtk` prefix change, the hook received the command as `rtk php artisan …` on this machine and the guard let it pass: a local RTK plugin rewrites the command in its own `execute.before` hook, which ran first. | pass |
 | OpenCode | 2.4.5 | 2026-12-05 | A skill registered with `autoinvoke: false` and called as `@bc-harness-retro` in `opencode run`: the model loaded it in 1 of 8 runs. `opencode run "/bc-harness-retro …"` did not dispatch the command either. This is why the plugin registers commands and the README sends the user to the interface. | fail (design changed) |
 | OpenCode | 2.4.5 | 2026-12-05 | `ralph.sh --engine opencode --test-cmd ./check.sh` on a one-phase plan in a temp repo: implementation, gate 2 green, gate 3 confirmed 2/2 tasks from the disposable worktree, one commit, worktree removed. The commit also took `.serena/`, written by an MCP server from the global OpenCode config; gate 3 reported it as `SCOPE: WARN`. | pass |
 | OpenCode | 2.4.5 | 2026-12-05 | `opencode run`: exit 0 on success and 1 with `Model unavailable`; a prompt that starts with `--` fails without the `--` separator; TERM on the CLI while a shell command ran stopped the session, with the background service and with `--standalone`; a session started inside a git worktree wrote only there. | pass |
@@ -34,8 +35,8 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 
 ## Not run live yet
 
-- OpenCode: a slash command typed in the terminal interface or in OpenCode Desktop. The commands ran only through the server route `session.command`.
-- OpenCode: install with the `github:` spec, and `opencode plugin update` moving it to a new release. A second install of the same `git+file://` spec reused the cached copy.
+- OpenCode: a slash command typed in the terminal interface and in OpenCode Desktop, each confirmed by name (the user report above does not say which one).
+- OpenCode: `opencode plugin update` moving a `github:` install to a new release. A second install of the same `git+file://` spec reused the cached copy.
 - OpenCode: `/bc-harness-init`, `/bc-harness-plan`, and `/bc-harness-ai-context` end to end, with their subagents.
 - Codex with the root `package.json` and `opencode/` in the plugin folder.
 - `ralph.sh --engine opencode`: a fix cycle, a usage-limit wait (no real limit message seen; the generic pattern applies), `RALPH_VERIFY_MODEL`, and a run on Linux.
