@@ -10,3 +10,6 @@ Thumbs.db
 .phases/
 
 .serena/
+
+# OpenCode plugin dependencies (OpenCode installs its own copy)
+node_modules/

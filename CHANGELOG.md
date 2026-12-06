@@ -4,6 +4,15 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- OpenCode 2.x support. The root `package.json` and `opencode/index.ts` register the 8 workflows as slash commands (`/bc-harness-plan` and the others) and run `sail-guard` before every shell command. Install with `opencode plugin add github:wisleyaguiar/aguiarweb-harness`.
+- `ralph.sh --engine opencode`: implementation runs through `opencode run --auto`, gate 0 reads the exit code, and the gate 3 verifier runs in the disposable worktree the agy engine already used. It runs the plain loop, like codex and agy.
+
+### Changed
+
+- `sail-guard.sh` skips an `rtk` prefix, so `rtk php artisan migrate` is blocked like `php artisan migrate`. In OpenCode the hook can receive a command that another plugin already prefixed.
+
 ## [0.12.0] - 2026-12-02
 
 ### Added

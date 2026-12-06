@@ -112,7 +112,19 @@ elif [ "$name" = "agy" ]; then
     esac
   done
   # Prova de que o verificador agy NAO roda no repo real: registra o cwd.
-  grep -q '^RALPH_VERIFY' <<< "$prompt" && pwd -P > "$state/agy_verify_cwd"
+  grep -q '^RALPH_VERIFY' <<< "$prompt" && pwd -P > "$state/worktree_verify_cwd"
+elif [ "$name" = "opencode" ]; then
+  # opencode run [flags] -- <prompt>: o prompt e o argumento depois do "--".
+  # Sem o "--" no ralph o prompt fica vazio aqui e os casos reprovam.
+  [ -t 0 ] || cat > /dev/null
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --model) model="$2"; shift 2 ;;
+      --) prompt="${2:-}"; break ;;
+      *) shift ;;
+    esac
+  done
+  grep -q '^RALPH_VERIFY' <<< "$prompt" && pwd -P > "$state/worktree_verify_cwd"
 else
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -268,6 +280,11 @@ case "$scenario" in
       exit 1
     fi
     ;;
+  opencode-error)
+    # Saida real do opencode 2.4.5 com modelo invalido: uma linha e exit 1.
+    echo "Error: Model unavailable: nope/nope"
+    exit 1
+    ;;
 esac
 
 # stall-after-red: escreve no 1o ciclo (teste vermelho), depois trava sem
@@ -334,6 +351,7 @@ MOCK
   cp "$bin/mock-engine" "$bin/claude"
   cp "$bin/mock-engine" "$bin/codex"
   cp "$bin/mock-engine" "$bin/agy"
+  cp "$bin/mock-engine" "$bin/opencode"
 
   # API de decisao (RALPH_ROUTE_API): grava o pedido e responde por MOCK_API.
   cat > "$bin/curl" <<'CURL'
@@ -1594,7 +1612,7 @@ if case_enabled agy-ok; then
     || bad "escrita do verificador nao vazou para o repo"
   assert_not_contains_cmd=$(git -C "$d/repo" log --all --name-only --pretty=format: | grep -c verifier-leak || true)
   assert_eq 0 "$assert_not_contains_cmd" "escrita do verificador fora de todo commit"
-  [ "$(cat "$d/state/agy_verify_cwd")" != "$(cd "$d/repo" && pwd -P)" ] && ok "verificador rodou fora do repo real" \
+  [ "$(cat "$d/state/worktree_verify_cwd")" != "$(cd "$d/repo" && pwd -P)" ] && ok "verificador rodou fora do repo real" \
     || bad "verificador rodou fora do repo real"
   assert_eq 1 "$(git -C "$d/repo" worktree list | grep -c .)" "worktree de verificacao removida"
 fi
@@ -1615,6 +1633,34 @@ if case_enabled agy-status-error; then
   assert_eq 1 "$rc" "exit 1"
   assert_eq 1 "$(commits "$d")" "nenhum commit"
   assert_contains "$d/out.log" "status SUCCESS" "gate 0 citou o status do agy"
+fi
+
+# ---------------------------------------------------------------------------
+# 55. Engine opencode: prompt depois do "--", verificador na mesma worktree
+#     descartavel do agy
+# 56. Engine opencode: o gate 0 e o exit code
+# ---------------------------------------------------------------------------
+if case_enabled opencode-ok; then
+  header "55. engine opencode: verificador isolado, escrita do verificador descartada"
+  d=$(new_case opencode-ok)
+  rc=$(run_ralph "$d" agy-verify-writes --engine opencode --test-cmd "$d/test.sh")
+  assert_eq 0 "$rc" "exit 0"
+  assert_eq 3 "$(commits "$d")" "1 commit por fase (2 fases)"
+  assert_eq 2 "$(cat "$d/state/verify_calls")" "gate 3 rodou em toda fase"
+  [ ! -e "$d/repo/src/verifier-leak.txt" ] && ok "escrita do verificador nao vazou para o repo" \
+    || bad "escrita do verificador nao vazou para o repo"
+  [ "$(cat "$d/state/worktree_verify_cwd")" != "$(cd "$d/repo" && pwd -P)" ] && ok "verificador rodou fora do repo real" \
+    || bad "verificador rodou fora do repo real"
+  assert_eq 1 "$(git -C "$d/repo" worktree list | grep -c .)" "worktree de verificacao removida"
+fi
+
+if case_enabled opencode-error; then
+  header "56. engine opencode: exit != 0 reprova no gate 0"
+  d=$(new_case opencode-error)
+  rc=$(run_ralph "$d" opencode-error --engine opencode --test-cmd "$d/test.sh" --max-cycles 1)
+  assert_eq 1 "$rc" "exit 1"
+  assert_eq 1 "$(commits "$d")" "nenhum commit"
+  assert_contains "$d/out.log" "saiu com codigo 1" "gate 0 citou o exit code"
 fi
 
 # ---------------------------------------------------------------------------

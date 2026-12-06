@@ -68,9 +68,10 @@ OFFENDER=""
 SUGGESTION=""
 IFS=';' read -ra PARTS <<< "$SEGMENTS"
 for part in "${PARTS[@]}"; do
-  # trim + remove prefixos que nao mudam o veredito (sudo, VAR=valor)
+  # trim + remove prefixos que nao mudam o veredito (sudo, rtk, VAR=valor).
+  # rtk: no OpenCode o hook pode receber o comando ja prefixado por outro plugin.
   seg=$(printf '%s' "$part" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-  seg=$(printf '%s' "$seg" | sed -E 's/^(sudo[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//')
+  seg=$(printf '%s' "$seg" | sed -E 's/^((sudo|rtk)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//')
   [ -z "$seg" ] && continue
 
   # ja esta no Sail ou dentro de docker exec? passa

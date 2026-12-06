@@ -2,7 +2,7 @@
 
 > Fork de [beerandcodeteam/beer-and-code-harness](https://github.com/beerandcodeteam/beer-and-code-harness). As releases (tags `bc-harness--v*`) saem aqui, em [wisleyaguiar/aguiarweb-harness](https://github.com/wisleyaguiar/aguiarweb-harness); o repositório original não tem tags de release.
 
-Plugin para [Claude Code](https://claude.com/claude-code), [OpenAI Codex](https://developers.openai.com/codex/) e [Google Antigravity](https://antigravity.google/) com comandos, skills, agentes e scripts para levar um projeto da ideia à implementação de forma estruturada: especificação formal, planejamento em fases e execução autônoma com validação mecânica — sem abrir mão do controle humano nos pontos de decisão.
+Plugin para [Claude Code](https://claude.com/claude-code), [OpenAI Codex](https://developers.openai.com/codex/) [Google Antigravity](https://antigravity.google/) e [OpenCode](https://opencode.ai/) com comandos, skills, agentes e scripts para levar um projeto da ideia à implementação de forma estruturada: especificação formal, planejamento em fases e execução autônoma com validação mecânica — sem abrir mão do controle humano nos pontos de decisão.
 
 O harness é **agnóstico de stack**: quem define linguagem, framework, comandos e convenções são os documentos do próprio projeto (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, cadeia `.spec/`), nunca o harness.
 
@@ -75,6 +75,18 @@ agy plugin install ./aguiarweb-harness
 
 O `plugin.json` e o `hooks.json` da raiz são o manifest e os hooks do Antigravity; as mesmas `skills/` e `agents/` são carregadas, e o `sail-guard` roda em `run_command`. As skills têm os mesmos nomes da coluna Codex abaixo, com o prefixo do plugin: `/bc-harness:bc-harness-plan`.
 
+### OpenCode
+
+Requer OpenCode 2.x. Instale direto do repositório Git:
+
+```bash
+opencode plugin add github:wisleyaguiar/aguiarweb-harness
+```
+
+O `package.json` e o `opencode/index.ts` da raiz são o pacote do OpenCode. Ele registra um comando de barra por workflow, com os nomes da coluna Codex abaixo e uma barra: `/bc-harness-plan`. Também roda o `sail-guard` antes de cada comando de shell. Um spec sem branch fica na versão instalada; rode `opencode plugin update` para pegar uma release nova.
+
+Digite os comandos na interface do OpenCode. O `opencode run` não despacha comandos de barra: ele manda `/bc-harness-plan` para o modelo como texto puro.
+
 | Fluxo | Claude Code | Codex |
 |---|---|---|
 | Roteador init | `/bc-harness:init` | `$bc-harness-init` |
@@ -88,7 +100,7 @@ O `plugin.json` e o `hooks.json` da raiz são o manifest e os hooks do Antigravi
 
 As seções de comandos abaixo usam a sintaxe curta do Claude; todos os hosts executam os mesmos arquivos canônicos de workflow.
 
-Os workflows só rodam quando você os chama pelo nome. O Claude Code aplica isso a `/init`, `/plan`, `/ai-context` e `/retro`; o Codex e o Antigravity, a todas as skills. A doc do Antigravity não lista `disable-model-invocation`, mas o Antigravity CLI 1.4.7 respeita o campo; o App e a IDE não foram testados. Em todos os hosts, o `/init` passa sozinho para a próxima etapa do `init`.
+Os workflows só rodam quando você os chama pelo nome. O Claude Code aplica isso a `/init`, `/plan`, `/ai-context` e `/retro`; o Codex e o Antigravity, a todas as skills; o OpenCode registra os workflows como comandos, que só o usuário inicia. A doc do Antigravity não lista `disable-model-invocation`, mas o Antigravity CLI 1.4.7 respeita o campo; o App e a IDE não foram testados. Em todos os hosts, o `/init` passa sozinho para a próxima etapa do `init`.
 
 O `ralph.sh` é um script bash independente — copie ou referencie `scripts/ralph.sh` e rode direto no repositório do projeto-alvo.
 
@@ -97,6 +109,7 @@ O `ralph.sh` é um script bash independente — copie ou referencie `scripts/ral
 - Engine Codex: `npm install -g @openai/codex` + `codex login` (ChatGPT ou API key)
 - Engine Claude: `npm install -g @anthropic-ai/claude-code` + `ANTHROPIC_API_KEY`
 - Engine Antigravity: [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`) instalado e logado
+- Engine OpenCode: [OpenCode](https://opencode.ai/docs/) 2.x com um provider conectado. As sessões rodam com `--auto` e carregam a sua config global do OpenCode (plugins, servidores MCP); o verificador roda numa worktree git descartável, como o do agy
 - Raiz de um repositório git com árvore de trabalho **limpa**
 
 ## Comandos
@@ -232,7 +245,7 @@ Sem argumento, resolve o input nesta ordem: `.spec/init/project-phases.md` → `
 
 | Gate | Pergunta | Como decide |
 |---|---|---|
-| 0 | O engine terminou de verdade? | claude: `is_error` no JSON de resultado; agy: `status` no JSON de saída; codex: exit code |
+| 0 | O engine terminou de verdade? | claude: `is_error` no JSON de resultado; agy: `status` no JSON de saída; codex e opencode: exit code |
 | 1 | A sessão escreveu código? | Assinatura da árvore antes/depois. **Sinal, não veredito** — fase já implementada faz o engine (corretamente) não escrever nada; o sinal alimenta a causa do ciclo de correção |
 | 2 | A suite de testes passa? | Rodada **pelo ralph**, fora da sessão do agente — o agente não pode "mentir verde" |
 | 3 | Cada task está de fato no código? | Sessão verificadora independente, read-only, que emite `TASK <n>: DONE/INCOMPLETE/BLOCKED` por task. Roda em toda fase por default (`RALPH_VERIFY=always`); no engine claude usa modelo barato (`sonnet`). Também emite as linhas `SCOPE` (arquivos que nenhuma task pede) e `STANDARDS` (regras do `AGENTS.md`/`CLAUDE.md`): um `WARN` aparece no log. Do ciclo 2 em diante, `SCOPE: WARN` reprova o gate: qualquer arquivo que a fase mudou e nenhuma task pede, mesmo um que o ciclo 1 mudou. `BLOCKED` quer dizer que o critério de aceite contradiz o requisito: a fase termina como `blocked`, sem ciclo de correção, e você corrige o critério no documento da fase |
@@ -251,7 +264,7 @@ Projeto Laravel Sail: a suite roda **dentro do container** (`vendor/bin/sail tes
 
 | Opção | Efeito |
 |---|---|
-| `--engine codex\|claude\|agy` | Engine de implementação (default: `codex`; `agy` = Antigravity CLI) |
+| `--engine codex\|claude\|agy\|opencode` | Engine de implementação (default: `codex`; `agy` = Antigravity CLI) |
 | `--from N` | Começa na fase N (limpa o progresso das fases ≥ N) |
 | `--keep-going` | Continua após fase falhar (cria commit `wip(phase-N)`; default: para) |
 | `--max-cycles N` | Ciclos de correção por fase (default: 3) |
@@ -295,7 +308,7 @@ No engine claude, toda sessão (implementação, verificador e decisão da rota)
 
 ### Modelo e esforço por fase (engine claude)
 
-No engine claude, cada fase pode rodar com seu próprio modelo e esforço. Codex e Antigravity rodam o loop básico: o ralph para no preflight se receber `--model`, `--effort` ou `--route` com eles.
+No engine claude, cada fase pode rodar com seu próprio modelo e esforço. Codex, Antigravity e OpenCode rodam o loop básico: o ralph para no preflight se receber `--model`, `--effort` ou `--route` com eles.
 
 Precedência, campo a campo:
 
@@ -326,11 +339,11 @@ Use o endpoint `/systemone`, não o modelo `typesafe/jev-router`: o roteador res
 
 A decisão fica em `.phases/routing.tsv` e vale enquanto o documento de fases não mudar; para decidir de novo, edite o documento ou apague esse arquivo. Uma decisão que falha nunca para o run: a fase cai no default do engine. Um limite de uso durante a decisão espera o reset, como numa fase.
 
-| Recurso | claude | codex | agy |
-|---|---|---|---|
-| `--model`, `--effort`, `**Route:**`, subida por ciclo | sim | não | não |
-| `--route auto` (claude ou API) | sim | não | não |
-| Coluna `Modelo` no painel | sim | não | não |
+| Recurso | claude | codex | agy | opencode |
+|---|---|---|---|---|
+| `--model`, `--effort`, `**Route:**`, subida por ciclo | sim | não | não | não |
+| `--route auto` (claude ou API) | sim | não | não | não |
+| Coluna `Modelo` no painel | sim | não | não | não |
 
 ### Estado e progresso
 
@@ -377,7 +390,7 @@ No fim da fase, o **gate 3 tem a palavra final**: o veredito `TASK <n>: DONE/INC
 
 Ou seja: durante a fase o painel mostra a intenção do agente; ao fim da fase mostra a verdade verificada.
 
-Nos engines **codex** e **agy** não há stream equivalente — a granularidade fica por fase, e as tasks aparecem como pendentes até o veredito do gate 3.
+Nos engines **codex**, **agy** e **opencode** não há stream equivalente — a granularidade fica por fase, e as tasks aparecem como pendentes até o veredito do gate 3.
 
 ### Planos grandes: topo fixo e tabela rolante
 
@@ -441,6 +454,7 @@ Os dois writers de `/ai-context` rodam em paralelo (arquivos disjuntos, digest r
 .claude-plugin/plugin.json     manifest do plugin Claude
 .codex-plugin/plugin.json      manifest do plugin Codex
 plugin.json, hooks.json        manifest e hooks do plugin Antigravity
+package.json, opencode/        pacote do plugin OpenCode (comandos de barra, sail-guard)
 commands/
   init.md                      /init (roteador diagnóstico)
   init/                        /init:project-description, user-stories,
@@ -450,7 +464,7 @@ commands/
   retro.md                     /retro (retrospectiva do run do ralph)
 agents/                        specifier, clarifier, planner, plan-reviewer,
                                ai-context-{inspector,core,docs}
-skills/                        adaptadores Codex/Antigravity dos 8 fluxos públicos
+skills/                        adaptadores Codex/Antigravity/OpenCode dos 8 fluxos públicos
 profiles/                      perfis de stack lidos pelos comandos init:*
                                (laravel, wordpress, generic)
 scripts/
@@ -459,7 +473,7 @@ scripts/
   test-ralph.sh                suite red/green do ralph com engine mock
   check-init-drift.sh          guarda contra drift textual das regras
                                duplicadas nos comandos init
-  check-codex-plugin.sh        valida manifests Claude/Codex/Antigravity e skills
+  check-codex-plugin.sh        valida os manifests dos 4 hosts e as skills
   check-shell.sh               bash -n + shellcheck em scripts/*.sh
 ```
 
@@ -474,7 +488,7 @@ scripts/check-shell.sh       # bash -n em todos os scripts + shellcheck se dispo
 scripts/check-init-drift.sh  # âncoras verbatim das regras compartilhadas dos init:*
 ```
 
-O [TESTING.md](TESTING.md) registra o que rodou em hosts reais (Claude Code, Codex, Antigravity) e o que ainda não rodou ao vivo.
+O [TESTING.md](TESTING.md) registra o que rodou em hosts reais (Claude Code, Codex, Antigravity, OpenCode) e o que ainda não rodou ao vivo.
 
 Sobre o `check-init-drift.sh`: os quatro `commands/init/*.md` **inlinam de propósito** as mesmas regras de entrevista, idioma, re-run e staleness — comandos de plugin precisam ser auto-contidos em runtime (executam dentro do projeto do desenvolvedor, onde a raiz do plugin não é alcançável via `@`-includes). O custo dessa duplicação é drift silencioso; o script torna o drift barulhento.
 

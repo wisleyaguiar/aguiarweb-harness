@@ -122,7 +122,11 @@ for path in sorted((root / "agents").glob("*.md")):
         f"{path.relative_to(root)}: tools must be a YAML list for Antigravity"
     )
 
-print("Codex and Antigravity plugin structure OK")
+opencode = load_json("package.json")
+assert opencode.get("version") == claude["version"], "manifest drift: OpenCode package.json version"
+assert (root / opencode["exports"]["."]).is_file(), "OpenCode package.json exports a missing entry"
+
+print("Codex, Antigravity and OpenCode plugin structure OK")
 PY
 
 # sail-guard --antigravity: deny vira JSON no stdout; passagem = stdout vazio
@@ -137,4 +141,9 @@ agy_guard "php artisan migrate" | grep -q '"decision": *"deny"' ||
   { echo "sail-guard --antigravity did not deny host artisan" >&2; exit 1; }
 [ -z "$(agy_guard "echo hi")" ] ||
   { echo "sail-guard --antigravity must stay silent on pass" >&2; exit 1; }
+# Prefixo rtk: no OpenCode o hook pode receber o comando ja prefixado.
+agy_guard "rtk php artisan migrate" | grep -q '"decision": *"deny"' ||
+  { echo "sail-guard did not deny rtk-prefixed host artisan" >&2; exit 1; }
+[ -z "$(agy_guard "rtk git status")" ] ||
+  { echo "sail-guard must pass rtk-prefixed harmless commands" >&2; exit 1; }
 echo "sail-guard Antigravity mode OK"

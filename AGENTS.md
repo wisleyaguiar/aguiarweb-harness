@@ -4,7 +4,7 @@ Guidance for coding agents working on this repository: the bc-harness plugin its
 
 ## What this is
 
-A plugin for Claude Code, Codex, and Antigravity, made of Markdown (`commands/`, `agents/`, `skills/`, `profiles/`) and Bash (`scripts/`). There is no build step. The file map is in [README.md § Repository structure](README.md#repository-structure).
+A plugin for Claude Code, Codex, Antigravity, and OpenCode, made of Markdown (`commands/`, `agents/`, `skills/`, `profiles/`), Bash (`scripts/`), and one TypeScript entry that OpenCode loads as is (`opencode/index.ts`). There is no build step. The file map is in [README.md § Repository structure](README.md#repository-structure).
 
 The commands run inside the user's project, not here, so they cannot `@`-include files from the plugin root.
 
@@ -35,5 +35,5 @@ claude plugin validate . --strict
 Installed users get changes only when the version changes. To release:
 
 1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
-2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, and `plugin.json`. Never set a version in `.claude-plugin/marketplace.json`.
+2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugin.json`, and `package.json`. Never set a version in `.claude-plugin/marketplace.json`.
 3. Commit as `chore(release): bump version to x.y.z`, then run `claude plugin tag` to create the `bc-harness--vx.y.z` tag.
