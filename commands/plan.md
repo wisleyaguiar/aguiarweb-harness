@@ -187,7 +187,7 @@ Emit one table:
 | `.spec/features/[slug]/PHASES.md` | `created` / `updated` |
 | contract files | `created` / `skipped (light tier / no Contracts)` |
 
-**Ralph readiness** — only when the §7 answer was yes; `no`, `codex`, or `agy` → skip it. A claude session in ralph runs isolated from `~/.claude`: it loads the project's `CLAUDE.md`, `.claude/settings*.json`, `.claude/skills/`, `.claude/commands/`, `.mcp.json`, and the plugins enabled in `.claude/settings.json` (but not their MCP servers), and nothing from the user's config. List only what a PHASES.md task needs and the project lacks; never a plugin or skill by taste, since every loaded tool costs tokens in every session. Suggest only: the developer applies it. Nothing missing → say so in one line.
+**Ralph readiness** — only when the §7 answer was yes; `no`, `codex`, `agy`, or `opencode` → skip it. A claude session in ralph runs isolated from `~/.claude`: it loads the project's `CLAUDE.md`, `.claude/settings*.json`, `.claude/skills/`, `.claude/commands/`, `.mcp.json`, and the plugins enabled in `.claude/settings.json` (but not their MCP servers), and nothing from the user's config. List only what a PHASES.md task needs and the project lacks; never a plugin or skill by taste, since every loaded tool costs tokens in every session. Suggest only: the developer applies it. Nothing missing → say so in one line.
 
 | Check | Missing when | Suggest |
 |---|---|---|

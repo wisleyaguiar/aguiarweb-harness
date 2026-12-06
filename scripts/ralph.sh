@@ -22,7 +22,8 @@
 #   ./ralph.sh [opcoes] [caminho-do-arquivo]
 #
 # Opcoes:
-#   --engine codex|claude|agy  engine de implementacao (default: codex;
+#   --engine codex|claude|agy|opencode
+#                            engine de implementacao (default: codex;
 #                            agy = Antigravity CLI)
 #   --from N                 comeca na fase N (limpa do progresso as fases >= N)
 #   --keep-going             continua apos uma fase falhar (default: para)
@@ -39,7 +40,8 @@
 #   --route off|auto         auto decide modelo e esforco das fases sem flag nem
 #                            dica completa, antes do run (so claude; default: off)
 #
-# Modelo e esforco por fase (so engine claude; codex e agy rodam o loop basico):
+# Modelo e esforco por fase (so engine claude; codex, agy e opencode rodam o
+# loop basico):
 #   Precedencia, campo a campo: --model/--effort (ou RALPH_MODEL/RALPH_EFFORT) >
 #   dica `**Route:** sonnet/high` no preambulo da fase > --route auto > default
 #   do engine. A partir do ciclo 2 cada ciclo de correcao sobe um degrau
@@ -60,7 +62,8 @@
 #   No engine claude a sessao roda com --output-format stream-json, o que da
 #   progresso POR TASK em tempo real: o prompt manda o agente registrar uma
 #   tarefa por item `- [ ]` da fase, e o ralph le essas transicoes do stream.
-#   Nos engines codex e agy nao ha stream equivalente: a granularidade e por fase.
+#   Nos engines codex, agy e opencode nao ha stream equivalente: a granularidade
+#   e por fase.
 #
 # Input (primeiro arquivo posicional). Sem argumento, resolve nesta ordem:
 #   1. .spec/init/project-phases.md      (cadeia init)
@@ -77,7 +80,7 @@
 #
 # Gates por fase (todos verdes -> commit; qualquer vermelho -> ciclo de correcao):
 #   0. engine terminou de verdade (claude: is_error no JSON; agy: status no
-#      JSON; codex: exit code)
+#      JSON; codex e opencode: exit code)
 #   1. a sessao escreveu codigo? SINAL, nao veredito — uma fase ja implementada
 #      faz o engine (corretamente) nao escrever nada. Alimenta a causa do ciclo
 #      de correcao quando um gate posterior reprova.
@@ -88,8 +91,9 @@
 #      nao escreveu nada (claim "ja implementada"), ciclo de correcao, ou
 #      gate 2 desabilitado. --no-verify / RALPH_VERIFY=off desliga. No engine
 #      claude o verificador usa um modelo barato (RALPH_VERIFY_MODEL, default:
-#      sonnet) — e leitura + checklist. No engine agy o verificador roda numa
-#      worktree descartavel (o agy nao tem modo read-only por invocacao).
+#      sonnet) — e leitura + checklist. Nos engines agy e opencode o
+#      verificador roda numa worktree descartavel (nenhum dos dois tem modo
+#      read-only por invocacao).
 #      Tambem julga escopo e padroes (SCOPE/STANDARDS): aviso no ciclo 1; do
 #      ciclo 2 em diante SCOPE: WARN reprova (a correcao saiu do escopo).
 #      TASK <n>: BLOCKED (criterio contradiz o requisito) encerra a fase como
@@ -145,7 +149,7 @@
 #   RALPH_LIMIT_BUFFER       segundos extras apos o reset (default: 60)
 #
 # Exportadas para hooks (ex: notify-n8n.sh) durante cada sessao de engine:
-#   RALPH_ENGINE             codex | claude | agy
+#   RALPH_ENGINE             codex | claude | agy | opencode
 #   RALPH_PHASE_TITLE        titulo da fase corrente
 #   RALPH_PHASE_NUM          numero da fase corrente
 #   RALPH_PHASE_TOTAL        total de fases do run
@@ -158,6 +162,8 @@
 #   - Codex: npm install -g @openai/codex + OPENAI_API_KEY
 #   - Claude: npm install -g @anthropic-ai/claude-code + ANTHROPIC_API_KEY
 #   - Antigravity: agy instalado e logado (https://antigravity.google/docs/cli)
+#   - OpenCode: opencode 2.x instalado e com um provider conectado
+#     (https://opencode.ai/docs/)
 #   - Raiz de um repo git, com a arvore de trabalho limpa
 
 set -euo pipefail
@@ -501,7 +507,7 @@ resolve_test_cmd() {
 
 in_list() { case " $2 " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac; }
 
-# Modelo, esforco e rota sao recursos do claude; codex e agy rodam o loop basico.
+# Modelo, esforco e rota sao recursos do claude; os outros engines rodam o loop basico.
 check_route_config() {
   MODEL="${MODEL_FLAG:-${RALPH_MODEL:-}}"
   EFFORT="${EFFORT_FLAG:-${RALPH_EFFORT:-}}"
@@ -562,8 +568,8 @@ check_route_config() {
 }
 
 preflight_checks() {
-  if [[ "$ENGINE" != "codex" && "$ENGINE" != "claude" && "$ENGINE" != "agy" ]]; then
-    fail "Engine invalida: $ENGINE. Use 'codex', 'claude' ou 'agy'."
+  if [[ "$ENGINE" != "codex" && "$ENGINE" != "claude" && "$ENGINE" != "agy" && "$ENGINE" != "opencode" ]]; then
+    fail "Engine invalida: $ENGINE. Use 'codex', 'claude', 'agy' ou 'opencode'."
     exit 1
   fi
 
@@ -600,6 +606,8 @@ preflight_checks() {
       fail "codex CLI nao encontrado. Instale com: npm install -g @openai/codex"
     elif [[ "$ENGINE" == "agy" ]]; then
       fail "Antigravity CLI (agy) nao encontrado. Veja: https://antigravity.google/docs/cli"
+    elif [[ "$ENGINE" == "opencode" ]]; then
+      fail "OpenCode CLI nao encontrado. Veja: https://opencode.ai/docs/"
     else
       fail "Claude Code CLI nao encontrado. Instale com: npm install -g @anthropic-ai/claude-code"
     fi
@@ -620,7 +628,7 @@ preflight_checks() {
 
   validate_input_format
   exclude_phases_dir
-  # Backstop: worktree de verificacao agy de um run morto por SIGKILL.
+  # Backstop: worktree de verificacao (agy, opencode) de um run morto por SIGKILL.
   git worktree prune 2>/dev/null || true
 
   # Arvore limpa: 'git add -A' da primeira fase engoliria trabalho nao commitado.
@@ -1960,12 +1968,24 @@ run_engine() {
 
     if [[ "$ENGINE" == "agy" ]]; then
       if [[ "$mode" == "verify" ]]; then
-        agy_verify "$prompt_file" "$log_file" ${model_args[@]+"${model_args[@]}"} || rc=$?
+        worktree_verify "$prompt_file" "$log_file" ${model_args[@]+"${model_args[@]}"} || rc=$?
       else
         # json: uma linha final com "status" — e o que o gate 0 le.
         # < /dev/null: mesma razao do claude -p (nao engolir o stream de quem chamou).
         { agy -p "$(cat "$prompt_file")" --dangerously-skip-permissions \
           --output-format json < /dev/null 2>&1 | tee "$log_file"; } &
+        bg_wait $! || rc=$?
+      fi
+    elif [[ "$ENGINE" == "opencode" ]]; then
+      if [[ "$mode" == "verify" ]]; then
+        worktree_verify "$prompt_file" "$log_file" ${model_args[@]+"${model_args[@]}"} || rc=$?
+      else
+        # Formato default: o --format json e um stream sem status final, e o
+        # exit code ja separa sucesso (0) de erro (1) — e o que o gate 0 le.
+        # --: sem ele, um prompt que comeca com "-" e lido como flag.
+        # --archived: a sessao do ralph fica fora da lista de sessoes do usuario.
+        { opencode run --auto --archived -- "$(cat "$prompt_file")" \
+          < /dev/null 2>&1 | tee "$log_file"; } &
         bg_wait $! || rc=$?
       fi
     elif [[ "$ENGINE" == "codex" ]]; then
@@ -2028,46 +2048,54 @@ run_engine() {
   done
 }
 
-# agy_verify <prompt_file> <log_file> [--model M]
-# O agy nao tem sandbox read-only por invocacao (--mode plan escreve; deny so
-# no settings.json global). O verificador roda numa worktree descartavel com
-# HEAD + diff + nao-rastreados: o que ele escrever morre com a copia.
+# worktree_verify <prompt_file> <log_file> [--model M]
+# Verificador dos engines agy e opencode. O agy nao tem sandbox read-only por
+# invocacao (--mode plan escreve; deny so no settings.json global); no opencode
+# o --auto aprova o shell, que escreve. O verificador roda numa worktree
+# descartavel com HEAD + diff + nao-rastreados: o que ele escrever morre com a
+# copia.
 # ponytail: pastas ignoradas (vendor/, node_modules/) nao vao para a copia —
 # basta para leitura + checklist; copiar se o verificador precisar rodar algo.
-AGY_VERIFY_DIR=""
+VERIFY_DIR=""
 
-agy_verify() {
+worktree_verify() {
   local prompt_file="$1" log_file="$2"
   shift 2
   local prompt rc=0 diff
   prompt=$(cat "$prompt_file")
-  AGY_VERIFY_DIR=$(mktemp -d)
+  VERIFY_DIR=$(mktemp -d)
   # Chamado sob `|| true`: o set -e nao vale aqui. Copia incompleta faria o
   # verificador reprovar a implementacao por engano — falha explicita no log.
-  if ! { git worktree add --detach -q "$AGY_VERIFY_DIR" HEAD &&
+  if ! { git worktree add --detach -q "$VERIFY_DIR" HEAD &&
          diff=$(git diff HEAD --binary) &&
-         { [ -z "$diff" ] || printf '%s\n' "$diff" | git -C "$AGY_VERIFY_DIR" apply --binary; } &&
-         git ls-files -oz --exclude-standard | tar --null -T - -cf - | tar -xf - -C "$AGY_VERIFY_DIR"; } 2>&1; then
-    echo "ralph: falha ao montar a copia de verificacao do agy (worktree/diff/nao-rastreados)" > "$log_file"
-    agy_verify_cleanup
+         { [ -z "$diff" ] || printf '%s\n' "$diff" | git -C "$VERIFY_DIR" apply --binary; } &&
+         git ls-files -oz --exclude-standard | tar --null -T - -cf - | tar -xf - -C "$VERIFY_DIR"; } 2>&1; then
+    echo "ralph: falha ao montar a copia de verificacao (worktree/diff/nao-rastreados)" > "$log_file"
+    worktree_verify_cleanup
     return 1
   fi
 
   # Skip-permissions so dentro da copia: sem ele o headless nega ferramentas ao
   # acaso e o verificador emite INCOMPLETE falso.
-  # exec: o agy e filho direto do grupo, e o on_exit o alcanca (bg_wait).
-  { (cd "$AGY_VERIFY_DIR" && exec agy -p "$prompt" --dangerously-skip-permissions "$@" < /dev/null) 2>&1 \
+  # exec: o engine e filho direto do grupo, e o on_exit o alcanca (bg_wait).
+  # opencode em formato default: o gate 3 le as linhas TASK em texto puro.
+  { (cd "$VERIFY_DIR" || exit 1
+     if [[ "$ENGINE" == "opencode" ]]; then
+       exec opencode run --auto --archived "$@" -- "$prompt" < /dev/null
+     else
+       exec agy -p "$prompt" --dangerously-skip-permissions "$@" < /dev/null
+     fi) 2>&1 \
     | tee "$log_file"; } &
   bg_wait $! || rc=$?
 
-  agy_verify_cleanup
+  worktree_verify_cleanup
   return "$rc"
 }
 
-agy_verify_cleanup() {
-  [ -n "$AGY_VERIFY_DIR" ] || return 0
-  git worktree remove --force "$AGY_VERIFY_DIR" 2>/dev/null || rm -rf "$AGY_VERIFY_DIR"
-  AGY_VERIFY_DIR=""
+worktree_verify_cleanup() {
+  [ -n "$VERIFY_DIR" ] || return 0
+  git worktree remove --force "$VERIFY_DIR" 2>/dev/null || rm -rf "$VERIFY_DIR"
+  VERIFY_DIR=""
 }
 
 # ---------------------------------------------------------------------------
@@ -2544,7 +2572,7 @@ on_exit() {
     kill -TERM "$ENGINE_PID" 2>/dev/null || true
   fi
   stop_dashboard
-  agy_verify_cleanup
+  worktree_verify_cleanup
   exit "$code"
 }
 

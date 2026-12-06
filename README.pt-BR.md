@@ -109,6 +109,7 @@ O `ralph.sh` é um script bash independente — copie ou referencie `scripts/ral
 - Engine Codex: `npm install -g @openai/codex` + `codex login` (ChatGPT ou API key)
 - Engine Claude: `npm install -g @anthropic-ai/claude-code` + `ANTHROPIC_API_KEY`
 - Engine Antigravity: [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`) instalado e logado
+- Engine OpenCode: [OpenCode](https://opencode.ai/docs/) 2.x com um provider conectado. As sessões rodam com `--auto` e carregam a sua config global do OpenCode (plugins, servidores MCP); o verificador roda numa worktree git descartável, como o do agy
 - Raiz de um repositório git com árvore de trabalho **limpa**
 
 ## Comandos
@@ -244,7 +245,7 @@ Sem argumento, resolve o input nesta ordem: `.spec/init/project-phases.md` → `
 
 | Gate | Pergunta | Como decide |
 |---|---|---|
-| 0 | O engine terminou de verdade? | claude: `is_error` no JSON de resultado; agy: `status` no JSON de saída; codex: exit code |
+| 0 | O engine terminou de verdade? | claude: `is_error` no JSON de resultado; agy: `status` no JSON de saída; codex e opencode: exit code |
 | 1 | A sessão escreveu código? | Assinatura da árvore antes/depois. **Sinal, não veredito** — fase já implementada faz o engine (corretamente) não escrever nada; o sinal alimenta a causa do ciclo de correção |
 | 2 | A suite de testes passa? | Rodada **pelo ralph**, fora da sessão do agente — o agente não pode "mentir verde" |
 | 3 | Cada task está de fato no código? | Sessão verificadora independente, read-only, que emite `TASK <n>: DONE/INCOMPLETE/BLOCKED` por task. Roda em toda fase por default (`RALPH_VERIFY=always`); no engine claude usa modelo barato (`sonnet`). Também emite as linhas `SCOPE` (arquivos que nenhuma task pede) e `STANDARDS` (regras do `AGENTS.md`/`CLAUDE.md`): um `WARN` aparece no log. Do ciclo 2 em diante, `SCOPE: WARN` reprova o gate: qualquer arquivo que a fase mudou e nenhuma task pede, mesmo um que o ciclo 1 mudou. `BLOCKED` quer dizer que o critério de aceite contradiz o requisito: a fase termina como `blocked`, sem ciclo de correção, e você corrige o critério no documento da fase |
@@ -263,7 +264,7 @@ Projeto Laravel Sail: a suite roda **dentro do container** (`vendor/bin/sail tes
 
 | Opção | Efeito |
 |---|---|
-| `--engine codex\|claude\|agy` | Engine de implementação (default: `codex`; `agy` = Antigravity CLI) |
+| `--engine codex\|claude\|agy\|opencode` | Engine de implementação (default: `codex`; `agy` = Antigravity CLI) |
 | `--from N` | Começa na fase N (limpa o progresso das fases ≥ N) |
 | `--keep-going` | Continua após fase falhar (cria commit `wip(phase-N)`; default: para) |
 | `--max-cycles N` | Ciclos de correção por fase (default: 3) |
@@ -307,7 +308,7 @@ No engine claude, toda sessão (implementação, verificador e decisão da rota)
 
 ### Modelo e esforço por fase (engine claude)
 
-No engine claude, cada fase pode rodar com seu próprio modelo e esforço. Codex e Antigravity rodam o loop básico: o ralph para no preflight se receber `--model`, `--effort` ou `--route` com eles.
+No engine claude, cada fase pode rodar com seu próprio modelo e esforço. Codex, Antigravity e OpenCode rodam o loop básico: o ralph para no preflight se receber `--model`, `--effort` ou `--route` com eles.
 
 Precedência, campo a campo:
 
@@ -338,11 +339,11 @@ Use o endpoint `/systemone`, não o modelo `typesafe/jev-router`: o roteador res
 
 A decisão fica em `.phases/routing.tsv` e vale enquanto o documento de fases não mudar; para decidir de novo, edite o documento ou apague esse arquivo. Uma decisão que falha nunca para o run: a fase cai no default do engine. Um limite de uso durante a decisão espera o reset, como numa fase.
 
-| Recurso | claude | codex | agy |
-|---|---|---|---|
-| `--model`, `--effort`, `**Route:**`, subida por ciclo | sim | não | não |
-| `--route auto` (claude ou API) | sim | não | não |
-| Coluna `Modelo` no painel | sim | não | não |
+| Recurso | claude | codex | agy | opencode |
+|---|---|---|---|---|
+| `--model`, `--effort`, `**Route:**`, subida por ciclo | sim | não | não | não |
+| `--route auto` (claude ou API) | sim | não | não | não |
+| Coluna `Modelo` no painel | sim | não | não | não |
 
 ### Estado e progresso
 
@@ -389,7 +390,7 @@ No fim da fase, o **gate 3 tem a palavra final**: o veredito `TASK <n>: DONE/INC
 
 Ou seja: durante a fase o painel mostra a intenção do agente; ao fim da fase mostra a verdade verificada.
 
-Nos engines **codex** e **agy** não há stream equivalente — a granularidade fica por fase, e as tasks aparecem como pendentes até o veredito do gate 3.
+Nos engines **codex**, **agy** e **opencode** não há stream equivalente — a granularidade fica por fase, e as tasks aparecem como pendentes até o veredito do gate 3.
 
 ### Planos grandes: topo fixo e tabela rolante
 

@@ -91,7 +91,7 @@ Order candidates by severity: unfinished work, then cycles lost (most first), th
 
 No phase has friction → report `Clean run — every phase passed on its first cycle with no warnings.`
 
-Always end with a **Cost** table, even on a clean run: one row per cycle log from the cost lines of step 2 (phase from the manifest, cycle, duration, API time, cost, cost per model), then the total. A clean run can still spend most of its money on fixed cost or on a model no `**Route:**` named. Gate 3 verifier sessions log plain text, so they are not in it. No cost lines → say the engine left no cost data (codex and agy do not) and skip the table.
+Always end with a **Cost** table, even on a clean run: one row per cycle log from the cost lines of step 2 (phase from the manifest, cycle, duration, API time, cost, cost per model), then the total. A clean run can still spend most of its money on fixed cost or on a model no `**Route:**` named. Gate 3 verifier sessions log plain text, so they are not in it. No cost lines → say the engine left no cost data (codex, agy, and opencode do not) and skip the table.
 
 ## Rules
 

@@ -111,6 +111,7 @@ The workflows run only when you call them by name. Claude Code applies this to `
 - Codex engine: `npm install -g @openai/codex` + `codex login` (ChatGPT or API key)
 - Claude engine: `npm install -g @anthropic-ai/claude-code` + `ANTHROPIC_API_KEY`
 - Antigravity engine: [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`) installed and signed in
+- OpenCode engine: [OpenCode](https://opencode.ai/docs/) 2.x with a provider connected. Sessions run with `--auto` and load your global OpenCode config (plugins, MCP servers); the verifier runs in a disposable git worktree, like the agy one
 - Root of a git repository with a **clean** working tree
 
 ## Commands
@@ -248,7 +249,7 @@ With no argument, the input resolves in this order: `.spec/init/project-phases.m
 
 | Gate | Question | How it decides |
 |---|---|---|
-| 0 | Did the engine actually finish? | claude: `is_error` in the result JSON; agy: `status` in the JSON output; codex: exit code |
+| 0 | Did the engine actually finish? | claude: `is_error` in the result JSON; agy: `status` in the JSON output; codex and opencode: exit code |
 | 1 | Did the session write code? | Tree signature before/after. **A signal, not a verdict** — an already-implemented phase makes the engine (correctly) write nothing; the signal feeds the fix-cycle cause |
 | 2 | Does the test suite pass? | Run **by ralph itself**, outside the agent session — the agent cannot "fake green" |
 | 3 | Is each task actually in the code? | Independent read-only verifier session that emits `TASK <n>: DONE/INCOMPLETE/BLOCKED` per task. Runs on every phase by default (`RALPH_VERIFY=always`); on the claude engine it uses a cheap model (`sonnet`). It also emits `SCOPE` (files no task asks for) and `STANDARDS` (`AGENTS.md`/`CLAUDE.md` rules) lines: a `WARN` shows up in the log. From cycle 2 on, `SCOPE: WARN` fails the gate: any file the phase changed that no task names, even one cycle 1 changed. `BLOCKED` means the acceptance criterion contradicts the requirement: the phase ends as `blocked` with no fix cycle, and you fix the criterion in the phase document |
@@ -267,7 +268,7 @@ Laravel Sail projects: the suite runs **inside the container** (`vendor/bin/sail
 
 | Option | Effect |
 |---|---|
-| `--engine codex\|claude\|agy` | Implementation engine (default: `codex`; `agy` = Antigravity CLI) |
+| `--engine codex\|claude\|agy\|opencode` | Implementation engine (default: `codex`; `agy` = Antigravity CLI) |
 | `--from N` | Starts at phase N (clears progress for phases ≥ N) |
 | `--keep-going` | Continues after a phase fails (creates a `wip(phase-N)` commit; default: stop) |
 | `--max-cycles N` | Fix cycles per phase (default: 3) |
@@ -311,7 +312,7 @@ With the claude engine, every session (implementation, verifier, and route decis
 
 ### Model and effort per phase (claude engine)
 
-With the claude engine, each phase can run on its own model and effort. Codex and Antigravity run the plain loop: ralph stops at preflight if you pass them `--model`, `--effort`, or `--route`.
+With the claude engine, each phase can run on its own model and effort. Codex, Antigravity, and OpenCode run the plain loop: ralph stops at preflight if you pass them `--model`, `--effort`, or `--route`.
 
 Precedence, field by field:
 
@@ -342,11 +343,11 @@ Use the `/systemone` endpoint, not the `typesafe/jev-router` model: the router a
 
 The decision is saved in `.phases/routing.tsv` and holds while the phase document does not change; to decide again, edit the document or delete that file. A failed decision never stops the run: the phase falls back to the engine default. A usage limit during the decision waits for the reset, like a phase does.
 
-| Feature | claude | codex | agy |
-|---|---|---|---|
-| `--model`, `--effort`, `**Route:**`, step-up per cycle | yes | no | no |
-| `--route auto` (claude or API) | yes | no | no |
-| `Modelo` column in the panel | yes | no | no |
+| Feature | claude | codex | agy | opencode |
+|---|---|---|---|---|
+| `--model`, `--effort`, `**Route:**`, step-up per cycle | yes | no | no | no |
+| `--route auto` (claude or API) | yes | no | no | no |
+| `Modelo` column in the panel | yes | no | no | no |
 
 ### State and progress
 
@@ -392,7 +393,7 @@ At the end of the phase, **gate 3 has the last word**: the verifier's `TASK <n>:
 
 So: during the phase the panel shows the agent's intent; at the end of the phase it shows the verified truth.
 
-On the **codex** and **agy** engines there is no equivalent stream — granularity stays per phase, and tasks show as pending until gate 3's verdict.
+On the **codex**, **agy**, and **opencode** engines there is no equivalent stream — granularity stays per phase, and tasks show as pending until gate 3's verdict.
 
 ### Large plans: pinned top, scrolling table
 
