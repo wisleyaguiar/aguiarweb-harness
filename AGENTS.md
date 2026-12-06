@@ -35,5 +35,5 @@ claude plugin validate . --strict
 Installed users get changes only when the version changes. To release:
 
 1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
-2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugin.json`, and `package.json`. Never set a version in `.claude-plugin/marketplace.json`.
+2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugin.json`, and `package.json`, and the `bc-harness--v<version>` tag in the OpenCode install command of both READMEs. Never set a version in `.claude-plugin/marketplace.json`.
 3. Commit as `chore(release): bump version to x.y.z`, then run `claude plugin tag` to create the `bc-harness--vx.y.z` tag.

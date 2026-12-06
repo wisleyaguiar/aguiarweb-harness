@@ -79,13 +79,15 @@ The root `plugin.json` and `hooks.json` are the Antigravity manifest and hooks; 
 
 ### OpenCode
 
-Requires OpenCode 2.x. Install from the Git repository:
+Requires OpenCode 2.x. Install a release tag from the Git repository:
 
 ```bash
-opencode plugin add github:wisleyaguiar/aguiarweb-harness
+opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.13.0'
 ```
 
-The root `package.json` and `opencode/index.ts` are the OpenCode package. It registers one slash command per workflow, with the names of the Codex column below and a slash: `/bc-harness-plan`. It also runs `sail-guard` before every shell command. A spec without a branch stays on the version it installed; run `opencode plugin update` to get a new release.
+The root `package.json` and `opencode/index.ts` are the OpenCode package. It registers one slash command per workflow, with the names of the Codex column below and a slash: `/bc-harness-plan`. It also runs `sail-guard` before every shell command.
+
+A tag never moves. To get a new release, remove the old spec and add the new tag; a second `opencode plugin add` keeps both installs. A spec without a tag installs the head of `main`, and `opencode plugin update` moves it to the newest commit, released or not.
 
 Type the commands in the OpenCode interface. `opencode run` does not dispatch slash commands: it sends `/bc-harness-plan` to the model as plain text.
 

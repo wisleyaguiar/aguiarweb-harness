@@ -77,13 +77,15 @@ O `plugin.json` e o `hooks.json` da raiz são o manifest e os hooks do Antigravi
 
 ### OpenCode
 
-Requer OpenCode 2.x. Instale direto do repositório Git:
+Requer OpenCode 2.x. Instale uma tag de release do repositório Git:
 
 ```bash
-opencode plugin add github:wisleyaguiar/aguiarweb-harness
+opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.13.0'
 ```
 
-O `package.json` e o `opencode/index.ts` da raiz são o pacote do OpenCode. Ele registra um comando de barra por workflow, com os nomes da coluna Codex abaixo e uma barra: `/bc-harness-plan`. Também roda o `sail-guard` antes de cada comando de shell. Um spec sem branch fica na versão instalada; rode `opencode plugin update` para pegar uma release nova.
+O `package.json` e o `opencode/index.ts` da raiz são o pacote do OpenCode. Ele registra um comando de barra por workflow, com os nomes da coluna Codex abaixo e uma barra: `/bc-harness-plan`. Também roda o `sail-guard` antes de cada comando de shell.
+
+A tag nunca muda. Para pegar uma release nova, remova o spec antigo e adicione a tag nova; um segundo `opencode plugin add` mantém as duas instalações. Um spec sem tag instala o último commit do `main`, e o `opencode plugin update` leva ao commit mais novo, com ou sem release.
 
 Digite os comandos na interface do OpenCode. O `opencode run` não despacha comandos de barra: ele manda `/bc-harness-plan` para o modelo como texto puro.
 
