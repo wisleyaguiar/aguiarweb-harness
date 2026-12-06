@@ -10,6 +10,7 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 
 | Host | Version | Date | What ran | Result |
 |---|---|---|---|---|
+| OpenCode | 2.4.5 | 2026-12-06 | `opencode plugin update` on the `github:wisleyaguiar/aguiarweb-harness` install: bc-harness moved to the head of `main` (`605bcc7`, the release merge, `package.json` at 0.13.0), not to the tag commit `8519ddd`, and the 8 commands loaded. The 0.12.0 copies stay in the cache. | pass |
 | OpenCode | 2.4.5 | 2026-12-06 | User report: a `/bc-harness-*` command typed in the OpenCode interface worked, with the plugin from the PR #25 branch. After the merge, the plugin installed with `github:wisleyaguiar/aguiarweb-harness` (from `main`) listed the 8 commands in `command.list`. | pass |
 | OpenCode | 2.4.5 | 2026-12-05 | Plugin installed from a `git+file://` copy of the repo, in a temp repo with a finished ralph run: `/bc-harness-retro` sent through the server route `session.command`; the session read `skills/bc-harness-retro/SKILL.md` and `commands/retro.md` from the OpenCode install directory and wrote the retrospective. On a local-path install, `command.list` showed the 8 commands. | pass |
 | OpenCode | 2.4.5 | 2026-12-05 | Same plugin, local path and git install, in a temp repo with `vendor/bin/sail`: the model received the sail-guard message for `php artisan migrate --pretend` (local path) and `php artisan about` (git install), and `echo hi` ran. Before the `rtk` prefix change, the hook received the command as `rtk php artisan …` on this machine and the guard let it pass: a local RTK plugin rewrites the command in its own `execute.before` hook, which ran first. | pass |
@@ -36,8 +37,9 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 ## Not run live yet
 
 - OpenCode: a slash command typed in the terminal interface and in OpenCode Desktop, each confirmed by name (the user report above does not say which one).
-- OpenCode: `opencode plugin update` moving a `github:` install to a new release. A second install of the same `git+file://` spec reused the cached copy.
 - OpenCode: `/bc-harness-init`, `/bc-harness-plan`, and `/bc-harness-ai-context` end to end, with their subagents.
+- OpenCode: whether a second install of the same `git+file://` spec refreshes the cached copy. One retry with a new path worked, but it also waited for the commands to load, so the cause was not isolated.
+- OpenCode: a `github:` spec pinned to a release tag (`#bc-harness--v0.13.0`). The bare spec follows the head of `main`.
 - Codex with the root `package.json` and `opencode/` in the plugin folder.
 - `ralph.sh --engine opencode`: a fix cycle, a usage-limit wait (no real limit message seen; the generic pattern applies), `RALPH_VERIFY_MODEL`, and a run on Linux.
 - `/init` hopping to an `init:*` command through the Skill tool in Claude Code.
