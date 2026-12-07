@@ -4,6 +4,10 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The OpenCode install command pins a release tag (`#bc-harness--v<version>`). The bare `github:` spec installs the head of `main`, and `opencode plugin update` moved it to unreleased merges too. `check-codex-plugin.sh` checks that both READMEs name the current version.
+
 ## [0.13.0] - 2026-12-06
 
 ### Added

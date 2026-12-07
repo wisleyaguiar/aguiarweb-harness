@@ -125,6 +125,9 @@ for path in sorted((root / "agents").glob("*.md")):
 opencode = load_json("package.json")
 assert opencode.get("version") == claude["version"], "manifest drift: OpenCode package.json version"
 assert (root / opencode["exports"]["."]).is_file(), "OpenCode package.json exports a missing entry"
+for readme in ("README.md", "README.pt-BR.md"):
+    tags = re.findall(r"opencode plugin add 'github:[^#']+#bc-harness--v([0-9.]+)'", (root / readme).read_text(encoding="utf-8"))
+    assert tags and set(tags) == {claude["version"]}, f"{readme}: OpenCode install tag must be bc-harness--v{claude['version']}"
 
 print("Codex, Antigravity and OpenCode plugin structure OK")
 PY
