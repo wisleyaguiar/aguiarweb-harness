@@ -54,8 +54,14 @@
 #
 # Vocabulario de status:
 #   fase  pending | running | done | failed | blocked | skipped
-#   task  pending | running | done | incomplete | blocked
+#   task  pending | running | done | incomplete | blocked | finding
 #   gate  pending | run | pass | fail | skip
+#
+# Perfil security (META profile=security): task "finding" = check auditado com
+# achado (CONFIRMED, SUSPECT ou REJECTED), rotulo "⚑ Achado"; conta como
+# processada na barra de tasks. O bloco PROGRESSO mostra "Achados:" (META
+# findings, placar do run) no lugar de "Teste:", com "N reaproveitadas" (META
+# reused: fases materializadas do store, sem sessao) quando houver.
 
 set -uo pipefail
 
@@ -74,7 +80,7 @@ while [[ $# -gt 0 ]]; do
     --interval=*) INTERVAL="${1#*=}"; shift ;;
     --no-color)   USE_COLOR=false; shift ;;
     --color)      FORCE_COLOR=true; shift ;;
-    -h|--help)    sed -n '2,56p' "$0"; exit 0 ;;
+    -h|--help)    sed -n '2,62p' "$0"; exit 0 ;;
     *)            REPO="$1"; shift ;;
   esac
 done
@@ -180,7 +186,7 @@ read_state() {
           if [ -n "$LIVE_PHASE" ] && [ -n "${TK_STATUS[$LIVE_PHASE*1000+$a]+x}" ]; then
             # nao rebaixa uma task ja confirmada pelo verificador (gate 3)
             case "${TK_STATUS[$LIVE_PHASE*1000+$a]}" in
-              done|incomplete|blocked) ;;
+              done|incomplete|blocked|finding) ;;
               *) TK_STATUS[$LIVE_PHASE*1000+$a]="$b" ;;
             esac
           fi
@@ -270,6 +276,7 @@ status_label() {
     failed)     printf '%s✗ Falhou%s'      "$C_RED"    "$C_RESET" ;;
     incomplete) printf '%s! Incompleta%s'  "$C_RED"    "$C_RESET" ;;
     blocked)    printf '%s⊗ Bloqueada%s'   "$C_RED"    "$C_RESET" ;;
+    finding)    printf '%s⚑ Achado%s'      "$C_RED"    "$C_RESET" ;;
     skipped)    printf '%s– Pulada%s'      "$C_GREY"   "$C_RESET" ;;
     *)          printf '%s· Pendente%s'    "$C_GREY"   "$C_RESET" ;;
   esac
@@ -282,6 +289,7 @@ status_plain() {
     failed)     printf '✗ Falhou' ;;
     incomplete) printf '! Incompleta' ;;
     blocked)    printf '⊗ Bloqueada' ;;
+    finding)    printf '⚑ Achado' ;;
     skipped)    printf '– Pulada' ;;
     *)          printf '· Pendente' ;;
   esac
@@ -311,7 +319,7 @@ gate_mark_plain() {
 # um grupo de variaveis (ST_LABEL_done, GM_PLAIN_pass...): Bash 3.2 nao tem -A.
 init_labels() {
   local s
-  for s in "done" running failed incomplete blocked skipped pending; do
+  for s in "done" running failed incomplete blocked finding skipped pending; do
     printf -v "ST_LABEL_$s" '%s' "$(status_label "$s")"
     printf -v "ST_PLAIN_$s" '%s' "$(status_plain "$s")"
   done
@@ -458,7 +466,8 @@ task_counts() {
   for num in "${PHASE_NUMS[@]}"; do
     for ((i=1; i<=${TK_COUNT[$num]:-0}; i++)); do
       TK_TOTAL=$((TK_TOTAL + 1))
-      [ "${TK_STATUS[$num*1000+$i]:-pending}" = "done" ] && TK_DONE=$((TK_DONE + 1))
+      # finding (perfil security) e check auditado: conta como processado
+      case "${TK_STATUS[$num*1000+$i]:-pending}" in done|finding) TK_DONE=$((TK_DONE + 1)) ;; esac
     done
   done
 }
@@ -529,8 +538,15 @@ draw_panels() {
   L+=("$l1"); printf -v tmp 'Fases  %s  [%s]  %s' "$n_ph" "$blank" "$p_ph"; LP+=("$tmp")
   L+=("$l2"); printf -v tmp 'Tasks  %s  [%s]  %s' "$n_tk" "$blank" "$p_tk"; LP+=("$tmp")
   L+=(""); LP+=("")
-  printf -v tmp '%sTeste:%s %s' "$C_GREY" "$C_RESET" "${META_test_cmd:-—}"; L+=("$tmp")
-  printf -v tmp 'Teste: %s' "${META_test_cmd:-—}"; LP+=("$tmp")
+  if [ "${META_profile:-impl}" = "security" ]; then
+    local reused=""
+    [[ "${META_reused:-0}" =~ ^[1-9][0-9]*$ ]] && reused="  ·  ${META_reused} reaproveitadas"
+    printf -v tmp '%sAchados:%s %s%s' "$C_GREY" "$C_RESET" "${META_findings:-—}" "$reused"; L+=("$tmp")
+    printf -v tmp 'Achados: %s%s' "${META_findings:-—}" "$reused"; LP+=("$tmp")
+  else
+    printf -v tmp '%sTeste:%s %s' "$C_GREY" "$C_RESET" "${META_test_cmd:-—}"; L+=("$tmp")
+    printf -v tmp 'Teste: %s' "${META_test_cmd:-—}"; LP+=("$tmp")
+  fi
 
   local cur="${META_phase_cur:-}"
   local fase_txt="—"
