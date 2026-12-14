@@ -219,14 +219,6 @@ Sempre termina com uma tabela de custo: tempo, tempo de API e custo de cada sess
 
 Só leitura: ele propõe, você aplica. Cobre só o último run, porque o `ralph.sh` apaga `.phases/` no início de cada run.
 
-## Perfis de stack
-
-O harness é agnóstico de stack por meio de **perfis**: arquivos de dados em `profiles/` (`laravel.md`, `wordpress.md`, `generic.md`) que dizem aos comandos `init:*` onde vive o trabalho já feito, o que as fases de fundação significam e o que o artefato de modelo de dados documenta naquela stack. Suportar uma stack nova é adicionar um arquivo de perfil — nenhum comando muda.
-
-O `/init:project-description` detecta a stack, deriva um bloco **Stack Profile** (profile, `data_layer`, `test_cmd`, `run_cmd`) e o confirma com você na entrevista. Os comandos seguintes e o `scripts/ralph.sh` leem esse bloco — declarado uma vez, nunca perguntado de novo.
-
-Para WordPress (`data_layer: cpt-taxonomy`), o `init:database-schema` documenta o **modelo de conteúdo** (post types, taxonomias, meta, options) em vez de um schema SQL; tabelas DBML aparecem só para tabelas custom reais, e zero tabelas custom é válido.
-
 ### `/security:recon` — auditoria de segurança, etapa 1: mapear a superfície
 
 ```
@@ -315,6 +307,14 @@ bash .spec/security/sandbox/sandbox.sh up
 ```
 
 Fix que muda dependências (lockfile) ou migrations deixa o sandbox defasado — refaça com `/security:sandbox` antes da re-auditoria. Fix aberto de achado cuja fase não foi auditada no run atual (`stale` ou `missing`) fica fora do `FIXES.md`, com aviso do gate, até a fase ser auditada de novo.
+
+## Perfis de stack
+
+O harness é agnóstico de stack por meio de **perfis**: arquivos de dados em `profiles/` (`laravel.md`, `wordpress.md`, `generic.md`) que dizem aos comandos `init:*` onde vive o trabalho já feito, o que as fases de fundação significam e o que o artefato de modelo de dados documenta naquela stack. Suportar uma stack nova é adicionar um arquivo de perfil — nenhum comando muda.
+
+O `/init:project-description` detecta a stack, deriva um bloco **Stack Profile** (profile, `data_layer`, `test_cmd`, `run_cmd`) e o confirma com você na entrevista. Os comandos seguintes e o `scripts/ralph.sh` leem esse bloco — declarado uma vez, nunca perguntado de novo.
+
+Para WordPress (`data_layer: cpt-taxonomy`), o `init:database-schema` documenta o **modelo de conteúdo** (post types, taxonomias, meta, options) em vez de um schema SQL; tabelas DBML aparecem só para tabelas custom reais, e zero tabelas custom é válido.
 
 ## `scripts/ralph.sh` — orquestrador de execução
 
@@ -458,6 +458,8 @@ bash .spec/security/sandbox/sandbox.sh up      # o sandbox precisa estar de pé
 ```
 
 Mesmo loop (split, progresso, espera por limite de uso, painel), outro trabalho: cada `## Phase` do `.spec/security/SURFACE.md` é um item de auditoria. **Nunca commita.** A saída vai para `.spec/security/audit/` (fora do git): `findings/phase-NN.md`, `poc/<ID>.sh`, `evidence/<ID>.cycle-C.log`, `results/phase-NN.tsv` (ID, veredito, evidência, nota, chave do check, OWASP, severity hint, hash das dependências, PoC) e `store/`, os checks analisados guardados para o run seguinte (abaixo).
+
+Roda só com `--engine claude` ou `codex`; `agy` e `opencode` param no preflight.
 
 O preflight se recusa a rodar se a aprovação do sandbox (CP2) não bate mais com os arquivos do sandbox (mesmo hash do `check-sandbox.sh`) ou se `sandbox.sh health` não responde.
 

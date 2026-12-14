@@ -43,7 +43,9 @@ unset FAKE_EGRESS_IP FAKE_EGRESS_HOST
 
 BIN="$TMP/bin"
 ST="$TMP/state"
+# shellcheck disable=SC2034  # IDs de referencia das fixtures
 APP_ID="aaaaaaaaaaaa1111aaaaaaaaaaaa1111"
+# shellcheck disable=SC2034
 RUN_ID="bbbbbbbbbbbb2222bbbbbbbbbbbb2222"
 
 make_mocks() {
@@ -912,6 +914,7 @@ case_a7_build_context() {
     expect_fail "A7: context \"$ctx\" (so pontos e barras) reprova" 'contexto de build feito so de pontos e barras'
   done
 
+  # shellcheck disable=SC2088  # o til literal e o caso testado
   for ctx in '/srv/app' '~/app' '${APP_DIR}' 'https://github.com/acme/app.git'; do
     fresh
     set_context "$ctx"
@@ -1718,6 +1721,7 @@ for impl in gawk mawk busybox; do
     ln -s "$(command -v "$impl")" "$shim/awk"
   fi
   PATH="$shim:$BIN:$ORIG_PATH"
+  # shellcheck disable=SC2034  # nome do awk da rodada, para quem depura
   FLAVOR="$impl"
   echo -e "${YELLOW}== awk: $impl${NC}"
   run_suite

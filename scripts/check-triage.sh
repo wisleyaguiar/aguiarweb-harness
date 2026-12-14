@@ -72,7 +72,7 @@ DEC_HEADER=$'# fkey\tdecision\treason\tdecided_at\tdeps_hash\tverdict_at_decisio
 
 ERRS=0
 SCR=""
-declare -A SUM=()
+# Placar do SUMMARY: SUM_<chave> (sem array associativo: roda no Bash 3.2 do macOS).
 
 cleanup() { if [ -n "$SCR" ]; then rm -rf "$SCR"; fi; }
 trap cleanup EXIT
@@ -82,13 +82,13 @@ err() { echo "ERRO: $1"; ERRS=$((ERRS + 1)); }
 summary() {
   case "$MODE" in
     collect)
-      echo "SUMMARY phases=${SUM[phases]:-0} audited=${SUM[audited]:-0} stale=${SUM[stale]:-0} missing=${SUM[missing]:-0} new=${SUM[new]:-0} revalidate=${SUM[revalidate]:-0} pending_fix=${SUM[pending_fix]:-0} carried=${SUM[carried]:-0} resolved=${SUM[resolved]:-0}" ;;
+      echo "SUMMARY phases=${SUM_phases:-0} audited=${SUM_audited:-0} stale=${SUM_stale:-0} missing=${SUM_missing:-0} new=${SUM_new:-0} revalidate=${SUM_revalidate:-0} pending_fix=${SUM_pending_fix:-0} carried=${SUM_carried:-0} resolved=${SUM_resolved:-0}" ;;
     report)
-      echo "SUMMARY rcs=${SUM[rcs]:-0} critical=${SUM[critical]:-0} high=${SUM[high]:-0} medium=${SUM[medium]:-0} low=${SUM[low]:-0} info=${SUM[info]:-0} errors=$ERRS" ;;
+      echo "SUMMARY rcs=${SUM_rcs:-0} critical=${SUM_critical:-0} high=${SUM_high:-0} medium=${SUM_medium:-0} low=${SUM_low:-0} info=${SUM_info:-0} errors=$ERRS" ;;
     decisions)
-      echo "SUMMARY decided=${SUM[decided]:-0} fix=${SUM[fix]:-0} accept=${SUM[accept]:-0} false_positive=${SUM[false_positive]:-0} investigate=${SUM[investigate]:-0} resolved=${SUM[resolved]:-0} errors=$ERRS" ;;
+      echo "SUMMARY decided=${SUM_decided:-0} fix=${SUM_fix:-0} accept=${SUM_accept:-0} false_positive=${SUM_false_positive:-0} investigate=${SUM_investigate:-0} resolved=${SUM_resolved:-0} errors=$ERRS" ;;
     fixes)
-      echo "SUMMARY phases=${SUM[phases]:-0} fkeys=${SUM[fkeys]:-0} errors=$ERRS" ;;
+      echo "SUMMARY phases=${SUM_phases:-0} fkeys=${SUM_fkeys:-0} errors=$ERRS" ;;
     *)
       echo "SUMMARY errors=$ERRS" ;;
   esac
@@ -589,19 +589,19 @@ mode_collect() {
   mv -f "$tmp" "$INV" || pre "nao foi possivel gravar $INV"
 
   local cnt
-  SUM[phases]="$nph"
-  SUM[audited]=$(awk -F'\t' '$1 == "PH" && $3 == "audited"' "$SCR/collect.out" | wc -l | tr -d ' ')
-  SUM[stale]=$(awk -F'\t' '$1 == "PH" && $3 == "stale"' "$SCR/collect.out" | wc -l | tr -d ' ')
-  SUM[missing]=$(awk -F'\t' '$1 == "PH" && $3 == "missing"' "$SCR/collect.out" | wc -l | tr -d ' ')
+  SUM_phases="$nph"
+  SUM_audited=$(awk -F'\t' '$1 == "PH" && $3 == "audited"' "$SCR/collect.out" | wc -l | tr -d ' ')
+  SUM_stale=$(awk -F'\t' '$1 == "PH" && $3 == "stale"' "$SCR/collect.out" | wc -l | tr -d ' ')
+  SUM_missing=$(awk -F'\t' '$1 == "PH" && $3 == "missing"' "$SCR/collect.out" | wc -l | tr -d ' ')
   cnt=$(awk -F'\t' '$1 == "CNT" { print $2, $3, $4, $5, $6 }' "$SCR/collect.out")
-  read -r SUM[new] SUM[revalidate] SUM[pending_fix] SUM[carried] SUM[resolved] <<< "$cnt"
+  read -r SUM_new SUM_revalidate SUM_pending_fix SUM_carried SUM_resolved <<< "$cnt"
 
   echo "== inventory: $INV"
   awk -F'\t' '$1 == "PH" && $3 == "stale" { print "  aviso  Phase " $2 ": stale — " $4 }' "$SCR/collect.out"
-  if [ "${SUM[missing]}" -gt 0 ]; then
-    echo "  aviso  ${SUM[missing]} fase(s) sem results (missing): $(awk -F'\t' '$1 == "PH" && $3 == "missing" { if (n++ < 15) printf "%s%s", (n > 1 ? " " : ""), $2 } END { if (n > 15) printf " ..." }' "$SCR/collect.out")"
+  if [ "${SUM_missing}" -gt 0 ]; then
+    echo "  aviso  ${SUM_missing} fase(s) sem results (missing): $(awk -F'\t' '$1 == "PH" && $3 == "missing" { if (n++ < 15) printf "%s%s", (n > 1 ? " " : ""), $2 } END { if (n > 15) printf " ..." }' "$SCR/collect.out")"
   fi
-  echo "  fases: ${SUM[phases]} (auditadas ${SUM[audited]}, stale ${SUM[stale]}, missing ${SUM[missing]})"
+  echo "  fases: ${SUM_phases} (auditadas ${SUM_audited}, stale ${SUM_stale}, missing ${SUM_missing})"
   finish "inventario gravado."
 }
 
@@ -617,8 +617,8 @@ mode_report() {
   report_errors ""
   local s
   s=$(awk -F'\t' '$1 == "SUM" { print $2, $3, $4, $5, $6, $7 }' "$SCR/report.out")
-  read -r SUM[rcs] SUM[critical] SUM[high] SUM[medium] SUM[low] SUM[info] <<< "$s"
-  finish "REPORT.md integro (${SUM[rcs]:-0} causa(s) raiz)."
+  read -r SUM_rcs SUM_critical SUM_high SUM_medium SUM_low SUM_info <<< "$s"
+  finish "REPORT.md integro (${SUM_rcs:-0} causa(s) raiz)."
 }
 
 # ---------------------------------------------------------------------------
@@ -721,7 +721,7 @@ mode_decisions() {
   mv -f "$SCR/decisions.new" "$DECISIONS" || pre "nao foi possivel gravar $DECISIONS"
   local s
   s=$(awk -F'\t' '$1 == "CNT" { print $2, $3, $4, $5, $6, $7 }' "$SCR/decisions.out")
-  read -r SUM[decided] SUM[fix] SUM[accept] SUM[false_positive] SUM[investigate] SUM[resolved] <<< "$s"
+  read -r SUM_decided SUM_fix SUM_accept SUM_false_positive SUM_investigate SUM_resolved <<< "$s"
   echo "== DECISIONS.tsv: $DECISIONS"
   awk -F'\t' '$1 == "DEC" { print "  " $2 " -> " $3 }' "$SCR/decisions.out" | sort
   finish "decisoes gravadas."
@@ -746,16 +746,16 @@ mode_fixes() {
     }
   ' "$SCR/dec.tsv" > "$SCR/f.tsv" || pre "falha interna (awk) ao montar o conjunto F"
   awk -F'\t' '$1 == "ORPHAN" { print "  aviso  " $2 ": fix/open fora do inventario atual (fase stale/missing?) — fica para a proxima triagem" }' "$SCR/f.tsv"
-  SUM[fkeys]=$(awk -F'\t' '$1 == "F"' "$SCR/f.tsv" | wc -l | tr -d ' ')
+  SUM_fkeys=$(awk -F'\t' '$1 == "F"' "$SCR/f.tsv" | wc -l | tr -d ' ')
 
-  if [ "${SUM[fkeys]}" -eq 0 ]; then
+  if [ "${SUM_fkeys}" -eq 0 ]; then
     if [ -f "$FIXES" ]; then
       err "nenhum achado com decision=fix e status=open: FIXES.md nao deve existir (renomeie para FIXES.md.prev)"
     fi
     finish "nada a corrigir (nenhum fix aberto)."
   fi
 
-  [ -f "$FIXES" ] || pre "$FIXES nao existe (${SUM[fkeys]} achado(s) com fix aberto)"
+  [ -f "$FIXES" ] || pre "$FIXES nao existe (${SUM_fkeys} achado(s) com fix aberto)"
   [ -f "$REPORT" ] || pre "$REPORT nao existe"
   [ -f "$DECISIONS" ] || pre "$DECISIONS nao existe"
   report_gate
@@ -878,8 +878,8 @@ mode_fixes() {
 
   local line
   while IFS= read -r line; do err "${line#ERR$'\t'}"; done < <(grep '^ERR' "$SCR/fixes.out")
-  SUM[phases]=$(awk -F'\t' '$1 == "PHASES" { print $2 }' "$SCR/fixes.out")
-  finish "FIXES.md integro (${SUM[phases]:-0} fase(s), ${SUM[fkeys]} achado(s))."
+  SUM_phases=$(awk -F'\t' '$1 == "PHASES" { print $2 }' "$SCR/fixes.out")
+  finish "FIXES.md integro (${SUM_phases:-0} fase(s), ${SUM_fkeys} achado(s))."
 }
 
 case "$MODE" in

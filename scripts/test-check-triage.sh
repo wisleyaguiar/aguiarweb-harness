@@ -1062,7 +1062,7 @@ case_academy_smoke() {
 RALPH_SH="${RALPH_BIN:-$ROOT/scripts/ralph.sh}"
 
 ralph_ckeys() {
-  RALPH_LIB_ONLY=1 bash -c 'f="$1"; d="$2"; set --; source "$f" && cd "$d" && sec_index_surface SURFACE.md && for n in "${SX_NUMS[@]}"; do for i in ${SX_IDS[$n]}; do printf "%s\t%s\t%s\n" "$n" "$i" "${SX_CK[$n:$i]}"; done; done' _ "$RALPH_SH" "$1"
+  RALPH_LIB_ONLY=1 bash -c 'f="$1"; d="$2"; set --; source "$f" && cd "$d" && sec_index_surface SURFACE.md && for n in "${SX_NUMS[@]}"; do for i in $(am_get SX_IDS "$n"); do printf "%s\t%s\t%s\n" "$n" "$i" "$(am_get SX_CK "$n:$i")"; done; done' _ "$RALPH_SH" "$1"
 }
 
 # results todos CLEAN, com as ckeys que o ralph calculou
@@ -1146,6 +1146,7 @@ for impl in gawk mawk busybox; do
     ln -s "$(command -v "$impl")" "$shim/awk"
   fi
   PATH="$shim:$ORIG_PATH"
+  # shellcheck disable=SC2034  # nome do awk da rodada, para quem depura
   FLAVOR="$impl"
   echo -e "${YELLOW}== awk: $impl${NC}"
   run_suite

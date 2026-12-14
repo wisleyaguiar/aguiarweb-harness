@@ -1152,6 +1152,14 @@ new_sec_case() {
 
 audit_of() { echo "$1/repo/.spec/security/audit"; }
 
+# touch -d e GNU. touch_at SEGUNDOS ARQ...: mtime = agora + SEGUNDOS, via -t (BSD e GNU).
+touch_at() {
+  local e=$(( $(date +%s) + $1 )) ts
+  shift
+  ts=$(date -r "$e" +%Y%m%d%H%M.%S 2> /dev/null || date -d "@$e" +%Y%m%d%H%M.%S)
+  touch -t "$ts" "$@"
+}
+
 # ---------------------------------------------------------------------------
 # S1. tudo CLEAN -> exit 0, zero commit, results CLEAN, G2 skip
 # ---------------------------------------------------------------------------
@@ -1230,7 +1238,7 @@ if case_enabled sec-poc-persona; then
   assert_contains "$A/evidence/E001.cycle-1.log" "login como a@sandbox.test" "PoC viu PERSONA_A_EMAIL"
   assert_contains "$A/results/phase-02.tsv" $'E001\tCONFIRMED\t' "E001 CONFIRMED"
   assert_eq 4 "$(grep -c '' "$d/state/last_exec_script")" "wrapper troca o shebang: mesma contagem de linhas"
-  assert_eq 0 "$(ls "${TMPDIR:-/tmp}"/ralph-poc-E001.* 2>/dev/null | grep -c . || true)" "temporario do PoC removido"
+  assert_eq 0 "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'ralph-poc-E001.*' 2>/dev/null | grep -c . || true)" "temporario do PoC removido"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1439,7 +1447,7 @@ if case_enabled sec-hash-parity; then
   assert_eq 0 "$rc" "ralph ignora .gate/"
 
   # 1 byte de um arquivo coberto: os dois recusam
-  sed -i 's/PERSONA_A_EMAIL=a@/PERSONA_A_EMAIL=c@/' "$d/repo/.spec/security/sandbox/personas.env"
+  sed -i.bak 's/PERSONA_A_EMAIL=a@/PERSONA_A_EMAIL=c@/' "$d/repo/.spec/security/sandbox/personas.env" && rm -f "$d/repo/.spec/security/sandbox/personas.env.bak"
   git -C "$d/repo" add -A && git -C "$d/repo" commit -q -m "chore: persona mudou"
   grep -q 'aprovacao: stale' <<< "$(cd "$d/repo" && bash "$ROOT/scripts/check-sandbox.sh" .spec/security 2>&1)" \
     && ok "check-sandbox.sh recusa apos 1 byte" || bad "check-sandbox.sh recusa apos 1 byte"
@@ -1639,7 +1647,7 @@ if case_enabled sec-renumber; then
   rc=$(run_ralph "$d" sec-confirmed --engine claude --profile security)
   assert_eq 0 "$rc" "primeira execucao verde"
   ck=$(res_col "$A/results/phase-02.tsv" E001 5)
-  sed -i 's/G01 —/G11 —/; s/G02 —/G12 —/; s/E001 —/E101 —/; s/E002 —/E102 —/' "$d/repo/.spec/security/SURFACE.md"
+  sed -i.bak 's/G01 —/G11 —/; s/G02 —/G12 —/; s/E001 —/E101 —/; s/E002 —/E102 —/' "$d/repo/.spec/security/SURFACE.md" && rm -f "$d/repo/.spec/security/SURFACE.md.bak"
   sec_commit "$d" "chore: recon de novo"
   rc=$(run_ralph "$d" sec-confirmed --engine claude --profile security)
   assert_eq 0 "$rc" "segunda execucao verde"
@@ -1683,13 +1691,13 @@ ACC
   assert_eq "guest=deny;Member=own;Admin=allow" "$(cat "$A/store/$ck_e1/access" 2>/dev/null)" "store: access normalizado (papeis, sem Fonte/Confianca)"
   assert_eq "" "$(cat "$A/store/$(ckey_of 'G|guard `web` com sessao')/access" 2>/dev/null)" "store: access vazio para G"
 
-  sed -i 's#| own | allow | `routes/web.php:1` | medium |#| own | allow | humano (CP1) | confirmed |#' "$d/repo/.spec/security/ACCESS.md"
+  sed -i.bak 's#| own | allow | `routes/web.php:1` | medium |#| own | allow | humano (CP1) | confirmed |#' "$d/repo/.spec/security/ACCESS.md" && rm -f "$d/repo/.spec/security/ACCESS.md.bak"
   assert_contains "$d/repo/.spec/security/ACCESS.md" "| own | allow | humano (CP1) | confirmed |" "Fonte/Confianca da linha E001 trocadas"
   sec_commit "$d" "chore: fonte"
   rc=$(run_ralph "$d" sec-clean --engine claude --profile security)
   assert_eq 2 "$(cat "$d/state/analyze_calls")" "Fonte/Confianca (prosa) mudou: nada reanalisado"
 
-  sed -i 's/| deny | own | allow |/| deny | allow | allow |/' "$d/repo/.spec/security/ACCESS.md"
+  sed -i.bak 's/| deny | own | allow |/| deny | allow | allow |/' "$d/repo/.spec/security/ACCESS.md" && rm -f "$d/repo/.spec/security/ACCESS.md.bak"
   sec_commit "$d" "chore: celula"
   rc=$(run_ralph "$d" sec-clean --engine claude --profile security)
   assert_eq 0 "$rc" "terceira execucao verde"
@@ -1808,7 +1816,7 @@ if case_enabled sec-migrate; then
   echo "<?php // componente" > "$d/repo/src/⚡lido.php"
   sec_commit "$d" "chore: componente"
   # o results antigo tem de ser mais novo que o SURFACE e que o codigo
-  touch -d '10 minutes ago' "$d/repo/.spec/security/SURFACE.md" "$d/repo/src/app.txt" "$d/repo/src/⚡lido.php"
+  touch_at -600 "$d/repo/.spec/security/SURFACE.md" "$d/repo/src/app.txt" "$d/repo/src/⚡lido.php"
   printf '%s' 'src/⚡lido.php' > "$d/state/read-phase-02"
   rc=$(run_ralph "$d" sec-confirmed --engine claude --profile security)
   assert_eq 0 "$rc" "run da versao 'anterior' verde"
@@ -1818,7 +1826,7 @@ if case_enabled sec-migrate; then
   rm -rf "$A/store"
   for f in "$A"/results/*.tsv; do cut -f1-4 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
   # fase 1: IDs que nao batem com o SURFACE atual -> nao migra
-  sed -i 's/^G01\t/G09\t/' "$A/results/phase-01.tsv"
+  sed -i.bak $'s/^G01\t/G09\t/' "$A/results/phase-01.tsv" && rm -f "$A/results/phase-01.tsv.bak"
   at_old=$(date -u -r "$A/results/phase-02.tsv" +%Y-%m-%dT%H:%M:%SZ)
   rc=$(run_ralph "$d" sec-confirmed --engine claude --profile security)
   assert_eq 0 "$rc" "run com migracao verde"
@@ -1841,7 +1849,7 @@ if case_enabled sec-migrate; then
   # codigo mudou depois do results antigo -> nao migra (a analise nao viu o codigo de hoje)
   rm -rf "${A:?}/store/$ck_e1" "$A/store/$ck_e2"
   cut -f1-4 "$A/results/phase-02.tsv" > "$A/r.tmp" && mv "$A/r.tmp" "$A/results/phase-02.tsv"
-  touch -d '+5 minutes' "$d/repo/src/app.txt"
+  touch_at 300 "$d/repo/src/app.txt"
   rc=$(run_ralph "$d" sec-confirmed --engine claude --profile security)
   assert_contains "$d/out.log" "Phase 2: codigo de que a analise depende mudou depois do results antigo" "dep mais novo que o results: nao migra"
   assert_eq 2 "$(cat "$d/state/analyze_phase-02")" "fase reanalisada"
@@ -1854,7 +1862,7 @@ fi
 if case_enabled sec-repeated-item; then
   header "S29. security: item repetido -> ckey com sufixo #k"
   d=$(new_sec_case sec-repeated-item); A=$(audit_of "$d")
-  sed -i 's|E002 — `http POST /orders`|E002 — `http GET /orders/{id}`|' "$d/repo/.spec/security/SURFACE.md"
+  sed -i.bak 's|E002 — `http POST /orders`|E002 — `http GET /orders/{id}`|' "$d/repo/.spec/security/SURFACE.md" && rm -f "$d/repo/.spec/security/SURFACE.md.bak"
   sec_commit "$d" "chore: item repetido"
   rc=$(run_ralph "$d" sec-clean --engine claude --profile security)
   assert_eq 0 "$rc" "exit 0"
@@ -1961,7 +1969,7 @@ if case_enabled sec-deps; then
   assert_contains "$A/deps.log" "deps-audit: composer audit" "stdout/stderr do script em audit/deps.log"
   assert_contains "$d/out.log" "deps: composer: exit 1, composer.json" "resumo por ferramenta (exit, tamanho)"
   assert_contains "$d/out.log" "deps: npm: ausente — npm audit: npm nao encontrado" "resumo lista a ferramenta ausente"
-  assert_eq w "$(stat -c %A "$A/deps/composer.json" | cut -c3)" "saida continua gravavel pelo dono (o fixplan roda o script de novo)"
+  assert_eq w "$(ls -l "$A/deps/composer.json" | cut -c3)" "saida continua gravavel pelo dono (o fixplan roda o script de novo)"
   P3="$d/repo/.phases/prompts/phase-03.cycle-1.txt"
   assert_contains "$P3" "## Auditoria de dependencias — saida do deps-audit.sh" "fase de dependencias: secao no prompt"
   assert_contains "$P3" "- composer: exit 1, composer.json" "secao lista a saida com o exit"
@@ -2133,6 +2141,29 @@ if case_enabled sec-hints-nojq; then
     assert_contains "$d/out.log" "jq nao encontrado: pistas SARIF de .spec/security/ci/ ignoradas" "aviso sem jq"
     test -e "$A/hints.tsv" && bad "sem hints.tsv" || ok "sem hints.tsv"
   fi
+fi
+
+if case_enabled sec-shims; then
+  header "S38. security: mapas am_* e timeout sem coreutils (Bash 3.2)"
+  out=$(RALPH_NO_TIMEOUT_BIN=1 RALPH_LIB_ONLY=1 bash -c '
+    source "$1"
+    am_set M "app/x y.php" 1; am_set M G01 v; am_set M a_b 2; am_set M G01 w
+    am_add M L x " "; am_add M L y " "
+    printf "%s|%s|%s|%s|%s|" "$(am_get M "app/x y.php")" "$(am_get M G01)" "$(am_get M a_b)" "$(am_get M nope d)" "$(am_get M L)"
+    printf "%s|" "$(am_count M)"; am_keys M; printf "%s|" "${AM_KEYS[0]}"
+    am_clear M; printf "%s|" "$(am_count M)"; am_has M G01 && printf "has|" || printf "gone|"
+    rc=0; timeout 1 sleep 5 || rc=$?; printf "%s|" "$rc"
+    rc=0; timeout 5 sh -c "exit 3" || rc=$?; printf "%s" "$rc"
+  ' _ "$RALPH" 2>&1)
+  assert_eq "1|w|2|d|x y|4|app/x y.php|0|gone|124|3" "$out" "am_* e timeout minimo"
+fi
+
+if case_enabled sec-engine; then
+  header "S37. security: engine sem sessao de auditoria -> preflight"
+  d=$(new_sec_case sec-engine)
+  rc=$(run_ralph "$d" sec-clean --engine opencode --profile security)
+  assert_eq 1 "$rc" "opencode no perfil security: exit 1"
+  assert_contains "$d/out.log" "Perfil security roda so com --engine codex ou claude" "causa no log"
 fi
 
 # ---------------------------------------------------------------------------

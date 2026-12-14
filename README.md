@@ -221,14 +221,6 @@ It always ends with a cost table: the time, API time, and cost of each implement
 
 Read-only: it proposes, you apply. It covers the last run only, because `ralph.sh` deletes `.phases/` at the start of each run.
 
-## Stack profiles
-
-The harness is stack-agnostic through **profiles**: data files under `profiles/` (`laravel.md`, `wordpress.md`, `generic.md`) that tell the `init:*` commands where already-done work lives, what the foundation phases mean, and what the data-model artifact documents for that stack. Supporting a new stack means adding one profile file — no command changes.
-
-`/init:project-description` detects the stack, derives a **Stack Profile** block (profile, `data_layer`, `test_cmd`, `run_cmd`), and confirms it with you in the interview. Downstream commands and `scripts/ralph.sh` read that block — declared once, never asked again.
-
-For WordPress (`data_layer: cpt-taxonomy`), `init:database-schema` documents the **content model** (post types, taxonomies, meta, options) instead of a SQL schema; DBML tables appear only for real custom tables, and zero custom tables is valid.
-
 ### `/security:recon` — security audit, stage 1: map the surface
 
 ```
@@ -317,6 +309,14 @@ bash .spec/security/sandbox/sandbox.sh up
 ```
 
 A fix that changes dependencies (a lockfile) or migrations makes the sandbox outdated — rebuild it with `/security:sandbox` before the re-audit. An open fix whose phase is not audited in the current run (`stale` or `missing`) stays out of `FIXES.md`, with a gate warning, until that phase is audited again.
+
+## Stack profiles
+
+The harness is stack-agnostic through **profiles**: data files under `profiles/` (`laravel.md`, `wordpress.md`, `generic.md`) that tell the `init:*` commands where already-done work lives, what the foundation phases mean, and what the data-model artifact documents for that stack. Supporting a new stack means adding one profile file — no command changes.
+
+`/init:project-description` detects the stack, derives a **Stack Profile** block (profile, `data_layer`, `test_cmd`, `run_cmd`), and confirms it with you in the interview. Downstream commands and `scripts/ralph.sh` read that block — declared once, never asked again.
+
+For WordPress (`data_layer: cpt-taxonomy`), `init:database-schema` documents the **content model** (post types, taxonomies, meta, options) instead of a SQL schema; DBML tables appear only for real custom tables, and zero custom tables is valid.
 
 ## `scripts/ralph.sh` — execution orchestrator
 
@@ -462,6 +462,8 @@ bash .spec/security/sandbox/sandbox.sh up      # the sandbox must be running
 ```
 
 Same loop (split, progress, usage-limit waits, dashboard), different work: each `## Phase` of `.spec/security/SURFACE.md` is one audit item. **Never commits.** Output goes to `.spec/security/audit/` (out of git): `findings/phase-NN.md`, `poc/<ID>.sh`, `evidence/<ID>.cycle-C.log`, `results/phase-NN.tsv` (ID, verdict, evidence, note, check key, OWASP, severity hint, dependency hash, PoC), and `store/`, the analyzed checks kept for the next run (below).
+
+It runs with `--engine claude` or `codex` only; `agy` and `opencode` stop at preflight.
 
 Preflight refuses to run unless the sandbox approval (CP2) still matches the sandbox files (same hash as `check-sandbox.sh`) and `sandbox.sh health` answers.
 

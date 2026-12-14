@@ -798,7 +798,7 @@ sec_deps_snapshot() {
 sec_deps_tools() {
   [ -d "$DEPS_DIR" ] || return 0
   find "$DEPS_DIR" -maxdepth 1 -type f \( -name '*.json' -o -name '*.exit' -o -name '*.missing' -o -name '*.stderr' \) \
-    -printf '%f\n' 2>/dev/null | sed -E 's/\.(json|exit|missing|stderr)$//' | LC_ALL=C sort -u
+    -print 2>/dev/null | sed -E 's#^.*/##; s/\.(json|exit|missing|stderr)$//' | LC_ALL=C sort -u
   return 0
 }
 
@@ -900,14 +900,14 @@ sec_build_hints() {
   local f path line rule level msg n=0
   rm -f "$SEC_HINTS"
   [ -d "$CI_SARIF_DIR" ] || return 0
-  mapfile -t sarifs < <(find "$CI_SARIF_DIR" -maxdepth 1 -type f -name '*.sarif' 2>/dev/null | LC_ALL=C sort)
+  read_lines sarifs < <(find "$CI_SARIF_DIR" -maxdepth 1 -type f -name '*.sarif' 2>/dev/null | LC_ALL=C sort)
   [ "${#sarifs[@]}" -gt 0 ] || return 0
   if ! command -v jq > /dev/null 2>&1; then
     warn "jq nao encontrado: pistas SARIF de $CI_SARIF_DIR/ ignoradas neste run (instale o jq para usa-las)"
     return 0
   fi
   mkdir -p "$AUDIT_DIR"
-  for f in "${sarifs[@]}"; do
+  for f in ${sarifs[@]+"${sarifs[@]}"}; do
     if ! jq -e '.runs | type == "array"' "$f" > /dev/null 2>&1; then
       warn "SARIF ilegivel (sem .runs): $f — ignorado"
       continue
@@ -948,6 +948,11 @@ preflight_checks() {
   export RALPH_PROFILE="$PROFILE"
   if $FULL && [ "$PROFILE" != "security" ]; then
     warn "--full so vale no perfil security (re-auditoria incremental): ignorado."
+  fi
+  # As sessoes de analise e verificacao (run_engine_security) so existem para codex e claude.
+  if [ "$PROFILE" = "security" ] && [[ "$ENGINE" != "codex" && "$ENGINE" != "claude" ]]; then
+    fail "Perfil security roda so com --engine codex ou claude (veio: $ENGINE)."
+    exit 1
   fi
 
   if [[ "$ENGINE" != "codex" && "$ENGINE" != "claude" && "$ENGINE" != "agy" && "$ENGINE" != "opencode" ]]; then
@@ -1180,6 +1185,7 @@ apply_from_override() {
 
 META_KEYS=()
 META_VALUES=()
+PH_FILE=()
 PH_TITLE=()
 PH_STATUS=()
 PH_ATTEMPT=()
@@ -1326,7 +1332,7 @@ state_init() {
   : > "$LIVE_STATE"
 
   META_KEYS=(); META_VALUES=()
-  PH_TITLE=(); PH_STATUS=(); PH_ATTEMPT=(); PH_GATES=()
+  PH_FILE=(); PH_TITLE=(); PH_STATUS=(); PH_ATTEMPT=(); PH_GATES=()
   PH_MODEL=(); PH_EFFORT=(); PH_RSRC=()
   TK_KEYS=(); TK_TITLES=(); TK_STATUSES=(); TK_COUNT=(); PHASE_NUMS=()
   meta_set project "$(basename "$(pwd)")"
@@ -1350,6 +1356,7 @@ state_init() {
   local file num title i t
   while IFS='|' read -r file num title; do
     PHASE_NUMS+=("$num")
+    PH_FILE[$num]="$file"
     PH_TITLE[$num]="$title"
     PH_ATTEMPT[$num]="0"
     PH_GATES[$num]="pending pending pending pending"
@@ -2968,12 +2975,107 @@ run_phase() {
 # Vocabulario de tags do SURFACE.md (VOCAB do scripts/check-surface.sh).
 SEC_TAG_VOCAB="unauth takes-id mutates mass-assign raw-query upload file-path outbound-http redirect renders-html exec deserialize auth-flow token privileged money pii webhook-in rate-sensitive third-party"
 
+# Mapas por string sem array associativo (Bash 3.2): uma variavel global por chave,
+# _M_<mapa>__<chave codificada>. Letra e digito ficam; qualquer outro byte vira
+# _<hex>_, entao a codificacao e injetiva. A lista _MK_<mapa> guarda as chaves
+# na ordem de insercao (am_keys). Nome de mapa: [A-Za-z][A-Za-z0-9_]*, literal.
+am_key() {
+  # LC_ALL=C: byte a byte e faixas ASCII (no UTF-8, [A-Za-z] casa letra acentuada).
+  local LC_ALL=C k="$2" out="" c i n
+  case "$k" in
+    *[!A-Za-z0-9]*)
+      for ((i = 0; i < ${#k}; i++)); do
+        c="${k:i:1}"
+        case "$c" in
+          [A-Za-z0-9]) out+="$c" ;;
+          *) printf -v n '%d' "'$c"; out+="_$(( (n + 256) % 256 ))_" ;;
+        esac
+      done ;;
+    *) out="$k" ;;
+  esac
+  AM_VAR="_M_$1__$out"
+}
+am_set() {
+  am_key "$1" "$2"
+  if [ -z "${!AM_VAR+x}" ]; then eval "_MK_$1+=(\"\$2\")"; fi
+  printf -v "$AM_VAR" '%s' "$3"
+}
+# am_add MAPA CHAVE VALOR [SEP]: concatena ao valor atual, com SEP se ja havia.
+am_add() {
+  am_key "$1" "$2"
+  local cur="${!AM_VAR-}"
+  am_set "$1" "$2" "${cur}${cur:+${4:-}}$3"
+}
+am_has() { am_key "$1" "$2"; [ -n "${!AM_VAR+x}" ]; }
+am_unset() { am_key "$1" "$2"; unset "$AM_VAR"; }
+# am_get MAPA CHAVE [DEFAULT]: o default vale para chave ausente ou vazia, como ${m[k]:-d}.
+am_get() { am_key "$1" "$2"; printf '%s' "${!AM_VAR:-${3:-}}"; }
+am_count() { eval "AM_N=\${#_MK_$1[@]}"; printf '%s' "$AM_N"; }
+am_keys() { eval "AM_KEYS=(\${_MK_$1[@]+\"\${_MK_$1[@]}\"})"; }
+am_clear() {
+  local v
+  eval "for v in \${!_M_$1__@}; do unset \"\$v\"; done; _MK_$1=()"
+}
+
+# timeout(1) e do GNU coreutils; o macOS nao traz. Sem ele: gtimeout (Homebrew)
+# ou esta versao minima, com a interface usada aqui ([-k N] SEGUNDOS cmd...) e o
+# mesmo exit 124 ao estourar. RALPH_NO_TIMEOUT_BIN=1 forca a versao minima (teste).
+if [ -z "${RALPH_NO_TIMEOUT_BIN:-}" ] && command -v timeout > /dev/null 2>&1; then
+  :
+elif [ -z "${RALPH_NO_TIMEOUT_BIN:-}" ] && command -v gtimeout > /dev/null 2>&1; then
+  timeout() { gtimeout "$@"; }
+else
+  timeout() {
+    local kill_after="" secs pid watcher flag kids rc=0
+    if [ "$1" = "-k" ]; then kill_after="$2"; shift 2; fi
+    secs="$1"; shift
+    flag=$(mktemp)
+    rm -f "$flag"
+    "$@" &
+    pid=$!
+    (
+      sleep "$secs"
+      : > "$flag"
+      # pai antes dos filhos: morto o filho primeiro, o script seguiria para a
+      # proxima linha antes de o TERM chegar nele
+      kids=$(pgrep -P "$pid" 2> /dev/null || true)
+      kill -TERM "$pid" 2> /dev/null || exit 0
+      [ -z "$kids" ] || kill -TERM $kids 2> /dev/null || true
+      if [ -n "$kill_after" ]; then
+        sleep "$kill_after"
+        kill -KILL "$pid" $kids 2> /dev/null || true
+      fi
+    ) 2> /dev/null &
+    watcher=$!
+    # Job em background ignora SIGINT: no ENGINE_PID, o on_exit o mata num Ctrl-C.
+    local prev_engine="${ENGINE_PID:-}"
+    ENGINE_PID="$pid"
+    # { } 2>: cala o "Terminated" que o bash imprime ao colher um job morto por sinal
+    { wait "$pid"; } 2> /dev/null || rc=$?
+    ENGINE_PID="$prev_engine"
+    [ -e "$flag" ] && rc=124
+    # comando ja saiu: o vigia (e o sleep dele) nao tem mais o que fazer
+    pkill -P "$watcher" 2> /dev/null || true
+    kill "$watcher" 2> /dev/null || true
+    { wait "$watcher"; } 2> /dev/null || true
+    rm -f "$flag"
+    return "$rc"
+  }
+fi
+
+# read_lines VAR: le stdin num array, como o builtin do Bash 4 com -t: uma linha por elemento (a ultima, mesmo sem \n).
+read_lines() {
+  local _l
+  eval "$1=()"
+  while IFS= read -r _l || [ -n "$_l" ]; do eval "$1+=(\"\$_l\")"; done
+}
+
 SEC_IDS=()
 SEC_HAS_FINDING=0
 SEC_G3_RAN=0
 POC_IDS=()
-declare -A SEC_IDX F_VERDICT F_SUMMARY F_WHERE F_SEV F_POC F_EXPECT F_OWASP
-declare -A POC_EXIT POC_EVID V_REJECT
+# Mapas por ID de check (am_*): SEC_IDX F_VERDICT F_SUMMARY F_WHERE F_SEV
+# F_POC F_EXPECT F_OWASP POC_EXIT POC_EVID V_REJECT
 
 # Sessoes do perfil security. Nenhuma recebe --dangerously-skip-permissions.
 #
@@ -3002,8 +3104,10 @@ run_engine_security() {
     return "$rc"
   fi
 
+  # iso_args: local do run_engine (escopo dinamico) — mesmo isolamento do ~/.claude
+  # que as sessoes de implementacao (RALPH_ISOLATE).
   if [[ "$mode" == "sec-verify" ]]; then
-    env -u CLAUDECODE claude "$@" \
+    env -u CLAUDECODE claude "$@" ${iso_args[@]+"${iso_args[@]}"} \
       -p "$(cat "$prompt_file")" \
       --allowedTools "Read,Glob,Grep" \
       --disallowedTools "Bash,Write,Edit,NotebookEdit" \
@@ -3014,7 +3118,7 @@ run_engine_security() {
   # stream-json como no impl: o painel acompanha o check corrente.
   local quiet=0
   $DASHBOARD && quiet=1
-  if env -u CLAUDECODE claude --permission-mode acceptEdits \
+  if env -u CLAUDECODE claude --permission-mode acceptEdits ${iso_args[@]+"${iso_args[@]}"} \
        -p "$(cat "$prompt_file")" \
        --allowedTools "Read,Glob,Grep,Write,Edit" \
        --disallowedTools "Bash" \
@@ -3036,11 +3140,11 @@ sec_results_file()  { printf '%s/results/%s.tsv' "$AUDIT_DIR" "${1%.md}"; }
 sec_load_ids() {
   local phase_file="$1" idx id
   SEC_IDS=()
-  SEC_IDX=()
+  am_clear SEC_IDX
   while IFS=$'\t' read -r idx id; do
     [ -n "$id" ] || continue
     SEC_IDS+=("$id")
-    SEC_IDX[$id]="$idx"
+    am_set SEC_IDX "$id" "$idx"
   done < <(awk '
     /^[[:space:]]*- \[[ xX]\]/ {
       n++
@@ -3176,7 +3280,7 @@ EOT
 # Fase de dependencias = fase cujo corpo cita `.spec/security/audit/deps/`
 # (SX_A, candidatos a dep (a) do indice do SURFACE).
 sec_is_deps_phase() {
-  [[ $'\n'"${SX_A[$1]:-}" == *$'\n'"$DEPS_MARK"$'\n'* ]]
+  [[ $'\n'"$(am_get SX_A "$1")"$'\n' == *$'\n'"$DEPS_MARK"$'\n'* ]]
 }
 
 # Numero da fase a partir do arquivo do split (phase-NN.md -> NN).
@@ -3270,16 +3374,16 @@ DEPSV
 # Pistas SARIF (SEC_HINTS) nos arquivos que a fase cita, ate SEC_HINTS_MAX.
 sec_hints_prompt_section() {
   local num="$1" p total
-  local -A cited=()
+  am_clear SHPS_cited
   local -a hits=()
   [ -s "$SEC_HINTS" ] || return 0
   while IFS= read -r p; do
     while [[ "$p" == ./* ]]; do p="${p#./}"; done
-    [ -n "$p" ] && cited[$p]=1
-  done <<< "${SX_A[$num]:-}"
-  [ "${#cited[@]}" -gt 0 ] || return 0
-  mapfile -t hits < <(while IFS=$'\t' read -r p rest; do
-    if [ -n "${cited[$p]+x}" ]; then printf '%s\t%s\n' "$p" "$rest"; fi
+    [ -n "$p" ] && am_set SHPS_cited "$p" 1
+  done <<< "$(am_get SX_A "$num")"
+  [ "$(am_count SHPS_cited)" -gt 0 ] || return 0
+  read_lines hits < <(while IFS=$'\t' read -r p rest; do
+    if am_has SHPS_cited "$p"; then printf '%s\t%s\n' "$p" "$rest"; fi
   done < "$SEC_HINTS")
   [ "${#hits[@]}" -gt 0 ] || return 0
   total=${#hits[@]}
@@ -3306,7 +3410,7 @@ sec_analysis_body() {
   tags=$(sec_phase_tags "$phase_file")
 
   echo "Arquivo de findings: $findings"
-  echo "IDs desta fase: ${SEC_IDS[*]}"
+  echo "IDs desta fase: ${SEC_IDS[*]:-}"
   cat <<'READ'
 
 ## Leia antes de analisar
@@ -3356,13 +3460,13 @@ READ
     done <<< "$tags"
   fi
 
-  if printf '%s\n' "${SEC_IDS[@]}" | grep -q '^G'; then
+  if printf '%s\n' ${SEC_IDS[@]+"${SEC_IDS[@]}"} | grep -q '^G'; then
     echo
     echo "### Itens [G] (mecanismos globais, sem Tags)"
     echo "- verifique o mecanismo contra as categorias da linha OWASP: da fase (${owasp:-nao declarada}):"
     echo "  configuracao, defaults inseguros, cobertura em TODAS as rotas/acoes que ele deveria proteger"
   fi
-  if printf '%s\n' "${SEC_IDS[@]}" | grep -q '^F'; then
+  if printf '%s\n' ${SEC_IDS[@]+"${SEC_IDS[@]}"} | grep -q '^F'; then
     echo
     echo "### Itens [F] (fluxos — use Passos: e Estado:)"
     echo "- pular passo (chamar o passo seguinte direto), repetir passo (replay)"
@@ -3390,7 +3494,7 @@ o parse mecanico e reprova a fase se ele divergir:
       expect: <o que a saida do PoC prova>        (obrigatorio quando ha poc)
 
 Regras do formato:
-- uma linha CHECK por ID desta fase (${SEC_IDS[*]}), sem faltar, sem repetir, sem ID
+- uma linha CHECK por ID desta fase (${SEC_IDS[*]:-}), sem faltar, sem repetir, sem ID
   estranho; a linha CHECK comeca na coluna 1 e os campos vem indentados logo abaixo dela
 - CLEAN e FINDING exigem where: com ao menos um caminho:linha do codigo que sustenta o
   veredito (ex: app/Http/Controllers/OrderController.php:42)
@@ -3505,7 +3609,7 @@ VERIFY
       sec_deps_verify_section "$phase_file"
     fi
     echo
-    echo "IDs desta fase: ${SEC_IDS[*]}"
+    echo "IDs desta fase: ${SEC_IDS[*]:-}"
     echo
     echo "## Fase auditada"
     cat "$PHASES_DIR/$phase_file"
@@ -3517,8 +3621,8 @@ VERIFY
     if [ "${#POC_IDS[@]}" -eq 0 ]; then
       echo "(nenhum: nenhum FINDING declarou poc)"
     fi
-    for id in "${POC_IDS[@]}"; do
-      rc="${POC_EXIT[$id]}"
+    for id in ${POC_IDS[@]+"${POC_IDS[@]}"}; do
+      rc="$(am_get POC_EXIT "$id")"
       case "$rc" in 0) cls="reproduziu" ;; 3) cls="nao reproduziu" ;; *) cls="quebrado" ;; esac
       echo
       echo "### $id — exit $rc ($cls)"
@@ -3526,9 +3630,9 @@ VERIFY
       echo '```sh'
       head -n 200 "$AUDIT_DIR/poc/$id.sh" 2>/dev/null || true
       echo '```'
-      echo "Evidencia (${POC_EVID[$id]}, ultimas 200 linhas):"
+      echo "Evidencia ($(am_get POC_EVID "$id"), ultimas 200 linhas):"
       echo '```'
-      tail -n 200 "${POC_EVID[$id]}" 2>/dev/null || true
+      tail -n 200 "$(am_get POC_EVID "$id")" 2>/dev/null || true
       echo '```'
     done
   } > "$prompt_file"
@@ -3629,10 +3733,10 @@ sec_poc_shell_errors() {
 sec_gate1_findings() {
   local phase_num="$1" file="$2"
   local -a errs=()
-  local -A seen=()
+  am_clear SGF_seen
   local kind id v summ ow wh sev poc exp hdr e
   local where_re='[^ ,]+:[0-9]+'
-  F_VERDICT=(); F_SUMMARY=(); F_WHERE=(); F_SEV=(); F_POC=(); F_EXPECT=(); F_OWASP=()
+  am_clear F_VERDICT; am_clear F_SUMMARY; am_clear F_WHERE; am_clear F_SEV; am_clear F_POC; am_clear F_EXPECT; am_clear F_OWASP
   SEC_HAS_FINDING=0
 
   if [ ! -f "$file" ]; then
@@ -3643,16 +3747,16 @@ sec_gate1_findings() {
   while IFS=$'\037' read -r kind id v summ ow wh sev poc exp; do
     if [ "$kind" = "ERR" ]; then errs+=("$id"); continue; fi
     [ "$kind" = "REC" ] || continue
-    if [ -z "${SEC_IDX[$id]+x}" ]; then
-      errs+=("CHECK $id: ID nao pertence a esta fase (IDs da fase: ${SEC_IDS[*]})")
+    if ! am_has SEC_IDX "$id"; then
+      errs+=("CHECK $id: ID nao pertence a esta fase (IDs da fase: ${SEC_IDS[*]:-})")
       continue
     fi
-    if [ -n "${seen[$id]+x}" ]; then errs+=("CHECK $id: repetido"); continue; fi
-    seen[$id]=1
-    F_VERDICT[$id]="$v"; F_SUMMARY[$id]="$summ"; F_OWASP[$id]="$ow"; F_WHERE[$id]="$wh"
+    if am_has SGF_seen "$id"; then errs+=("CHECK $id: repetido"); continue; fi
+    am_set SGF_seen "$id" 1
+    am_set F_VERDICT "$id" "$v"; am_set F_SUMMARY "$id" "$summ"; am_set F_OWASP "$id" "$ow"; am_set F_WHERE "$id" "$wh"
     # crases em volta do valor (markdown) nao mudam o significado
     poc="${poc//\`/}"
-    F_SEV[$id]="$sev"; F_POC[$id]="$poc"; F_EXPECT[$id]="$exp"
+    am_set F_SEV "$id" "$sev"; am_set F_POC "$id" "$poc"; am_set F_EXPECT "$id" "$exp"
 
     case "$v" in
       CLEAN|FINDING)
@@ -3685,13 +3789,13 @@ sec_gate1_findings() {
     fi
   done < <(sec_parse_findings "$file" "$phase_num")
 
-  for id in "${SEC_IDS[@]}"; do
-    [ -n "${seen[$id]+x}" ] || errs+=("falta CHECK $id")
+  for id in ${SEC_IDS[@]+"${SEC_IDS[@]}"}; do
+    am_has SGF_seen "$id" || errs+=("falta CHECK $id")
   done
 
   if [ "${#errs[@]}" -gt 0 ]; then
     GATE_CAUSE="O arquivo $file nao obedece ao formato obrigatorio (${#errs[@]} erro(s)):"
-    for e in "${errs[@]}"; do GATE_CAUSE+=$'\n'"- $e"; done
+    for e in ${errs[@]+"${errs[@]}"}; do GATE_CAUSE+=$'\n'"- $e"; done
     return 1
   fi
 
@@ -3746,11 +3850,11 @@ sandbox_reset() {
 sec_gate2_pocs() {
   local cycle="$1"
   local id svc evid rc wrapped shdiag broken=""
-  POC_IDS=(); POC_EXIT=(); POC_EVID=()
+  POC_IDS=(); am_clear POC_EXIT; am_clear POC_EVID
 
-  for id in "${SEC_IDS[@]}"; do
-    [ "${F_VERDICT[$id]:-}" = "FINDING" ] || continue
-    [ -n "${F_POC[$id]:-}" ] || continue
+  for id in ${SEC_IDS[@]+"${SEC_IDS[@]}"}; do
+    [ "$(am_get F_VERDICT "$id")" = "FINDING" ] || continue
+    [ -n "$(am_get F_POC "$id")" ] || continue
 
     state_meta activity "sandbox: reset antes do PoC $id"
     if ! sandbox_reset; then
@@ -3773,7 +3877,7 @@ sec_gate2_pocs() {
     timeout -k 10 "$POC_TIMEOUT" bash "$SANDBOX_SH" exec --in "$svc" "$wrapped" \
       < /dev/null > "$evid" 2>&1 || rc=$?
     rm -f -- "$wrapped"
-    POC_IDS+=("$id"); POC_EXIT[$id]="$rc"; POC_EVID[$id]="$evid"
+    POC_IDS+=("$id"); am_set POC_EXIT "$id" "$rc"; am_set POC_EVID "$id" "$evid"
 
     # exit 3 so vale quando o ataque chegou a aplicacao. Com diagnostico do
     # shell na saida o script morreu antes (ex: PERSONA_* nao definida e login
@@ -3781,7 +3885,7 @@ sec_gate2_pocs() {
     shdiag=""
     [ "$rc" -eq 3 ] && shdiag=$(sec_poc_shell_errors "$evid")
     if [ -n "$shdiag" ]; then
-      POC_EXIT[$id]=2
+      am_set POC_EXIT "$id" 2
       warn "  $id: exit 3 com erro de shell — PoC quebrado (morreu antes de testar)"
       broken+=$'\n'"--- poc/$id.sh: exit 3, mas o shell abortou antes do teste (exit 3 so vale quando a requisicao de ataque chegou e a defesa resistiu; falha de preparacao e exit 2). Diagnostico: ---"$'\n'"$shdiag"$'\n'"--- ultimas linhas da saida ($evid) ---"$'\n'"$(tail -n 40 "$evid")"
       continue
@@ -3825,12 +3929,12 @@ sec_gate2_pocs() {
 sec_gate3_verify() {
   local phase_file="$1" cycle="$2"
   local verify_log="$LOG_DIR/${phase_file%.md}.verify-${cycle}.log"
-  local -A seen=()
+  am_clear SGV_seen
   local -a bad=() red=()
   local lines line id v reason prompt_file expected e
 
   SEC_G3_RAN=0
-  V_REJECT=()
+  am_clear V_REJECT
 
   case "$VERIFY_MODE" in
     off)
@@ -3861,35 +3965,35 @@ sec_gate3_verify() {
     id=$(sed -E 's/^CHECK ([GEF][0-9]+):.*/\1/' <<< "$line")
     v=$(sed -E 's/^CHECK [GEF][0-9]+: ([A-Z]+).*/\1/' <<< "$line")
     reason=$(sed -E 's/^CHECK [GEF][0-9]+: [A-Z]+[[:space:]]*//; s/^(—|–|-)[[:space:]]*//' <<< "$line")
-    if [ -z "${SEC_IDX[$id]+x}" ]; then bad+=("CHECK $id: ID nao pertence a esta fase"); continue; fi
-    if [ -n "${seen[$id]+x}" ]; then bad+=("CHECK $id: repetido"); continue; fi
-    seen[$id]=1
+    if ! am_has SEC_IDX "$id"; then bad+=("CHECK $id: ID nao pertence a esta fase"); continue; fi
+    if am_has SGV_seen "$id"; then bad+=("CHECK $id: repetido"); continue; fi
+    am_set SGV_seen "$id" 1
     [ "$v" = "REJECTED" ] || continue
-    case "${F_VERDICT[$id]:-}" in
-      FINDING) V_REJECT[$id]="${reason:-sem motivo}" ;;
-      *)       red+=("$line   (a analise disse ${F_VERDICT[$id]:-?})") ;;
+    case "$(am_get F_VERDICT "$id")" in
+      FINDING) am_set V_REJECT "$id" "${reason:-sem motivo}" ;;
+      *)       red+=("$line   (a analise disse $(am_get F_VERDICT "$id" "?"))") ;;
     esac
   done <<< "$lines"
 
-  for id in "${SEC_IDS[@]}"; do
-    [ -n "${seen[$id]+x}" ] || bad+=("falta CHECK $id")
+  for id in ${SEC_IDS[@]+"${SEC_IDS[@]}"}; do
+    am_has SGV_seen "$id" || bad+=("falta CHECK $id")
   done
 
   if [ "${#bad[@]}" -gt 0 ]; then
-    GATE_CAUSE="O verificador cobriu ${#seen[@]} de $expected checks — cobertura incompleta ou invalida:"
-    for e in "${bad[@]}"; do GATE_CAUSE+=$'\n'"- $e"; done
+    GATE_CAUSE="O verificador cobriu $(am_count SGV_seen) de $expected checks — cobertura incompleta ou invalida:"
+    for e in ${bad[@]+"${bad[@]}"}; do GATE_CAUSE+=$'\n'"- $e"; done
     GATE_CAUSE+=$'\n'"Linhas emitidas:"$'\n'"$lines"
     return 1
   fi
 
   if [ "${#red[@]}" -gt 0 ]; then
     GATE_CAUSE="O verificador independente REJEITOU vereditos CLEAN/NA (possivel vulnerabilidade ignorada). Refaca a analise destes checks levando o motivo em conta:"
-    for e in "${red[@]}"; do GATE_CAUSE+=$'\n'"$e"; done
+    for e in ${red[@]+"${red[@]}"}; do GATE_CAUSE+=$'\n'"$e"; done
     return 1
   fi
 
-  if [ "${#V_REJECT[@]}" -gt 0 ]; then
-    success "Gate 3 — $expected/$expected checks julgados; ${#V_REJECT[@]} FINDING rejeitado(s) -> veredito REJECTED (triagem humana)"
+  if [ "$(am_count V_REJECT)" -gt 0 ]; then
+    success "Gate 3 — $expected/$expected checks julgados; $(am_count V_REJECT) FINDING rejeitado(s) -> veredito REJECTED (triagem humana)"
   else
     success "Gate 3 — $expected/$expected checks confirmados pelo verificador"
   fi
@@ -3899,11 +4003,11 @@ sec_gate3_verify() {
 # Veredito final: CLEAN | NA | CONFIRMED | SUSPECT | REJECTED.
 sec_final_verdict() {
   local id="$1"
-  case "${F_VERDICT[$id]:-}" in
-    CLEAN|NA) printf '%s' "${F_VERDICT[$id]}" ;;
+  case "$(am_get F_VERDICT "$id")" in
+    CLEAN|NA) printf '%s' "$(am_get F_VERDICT "$id")" ;;
     *)
-      if [ -n "${V_REJECT[$id]+x}" ]; then printf 'REJECTED'
-      elif [ "${POC_EXIT[$id]:-}" = "0" ]; then printf 'CONFIRMED'
+      if am_has V_REJECT "$id"; then printf 'REJECTED'
+      elif [ "$(am_get POC_EXIT "$id")" = "0" ]; then printf 'CONFIRMED'
       else printf 'SUSPECT'; fi
       ;;
   esac
@@ -3922,25 +4026,25 @@ sec_finalize_phase() {
   : > "$tmp"
   SEC_PHASE_SUMMARY=""
   local c=0 s=0 r=0
-  for id in "${SEC_IDS[@]}"; do
+  for id in ${SEC_IDS[@]+"${SEC_IDS[@]}"}; do
     v=$(sec_final_verdict "$id")
     ev="-"
-    [ -n "${POC_EVID[$id]:-}" ] && ev="${POC_EVID[$id]#"$AUDIT_DIR"/}"
-    nota="${F_SUMMARY[$id]:-}"
-    [ "$v" = "REJECTED" ] && nota+=" | verificador: ${V_REJECT[$id]}"
+    [ -n "$(am_get POC_EVID "$id")" ] && { ev=$(am_get POC_EVID "$id"); ev="${ev#"$AUDIT_DIR"/}"; }
+    nota="$(am_get F_SUMMARY "$id")"
+    [ "$v" = "REJECTED" ] && nota+=" | verificador: $(am_get V_REJECT "$id")"
     nota="${nota//$'\t'/ }"
-    sec_owasp_norm "${F_OWASP[$id]:-}"
-    sev="${F_SEV[$id]:-}"; [ -n "$sev" ] || sev="-"
+    sec_owasp_norm "$(am_get F_OWASP "$id")"
+    sev="$(am_get F_SEV "$id")"; [ -n "$sev" ] || sev="-"
     poc="-"
-    if [ -n "${F_POC[$id]:-}" ] && [ -f "$AUDIT_DIR/${F_POC[$id]}" ]; then poc="${F_POC[$id]}"; fi
+    if [ -n "$(am_get F_POC "$id")" ] && [ -f "$AUDIT_DIR/$(am_get F_POC "$id")" ]; then poc="$(am_get F_POC "$id")"; fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-      "$id" "$v" "$ev" "$nota" "${SX_CK[$phase_num:$id]:--}" "$SEC_OW" "$sev" "$deps_hash" "$poc" >> "$tmp"
-    idx="${SEC_IDX[$id]}"
+      "$id" "$v" "$ev" "$nota" "$(am_get SX_CK "$phase_num:$id" "-")" "$SEC_OW" "$sev" "$deps_hash" "$poc" >> "$tmp"
+    idx="$(am_get SEC_IDX "$id")"
     case "$v" in
-      CLEAN|NA)  TK_STATUS[$phase_num:$idx]="done" ;;
-      CONFIRMED) TK_STATUS[$phase_num:$idx]="finding"; c=$((c + 1)) ;;
-      SUSPECT)   TK_STATUS[$phase_num:$idx]="finding"; s=$((s + 1)) ;;
-      REJECTED)  TK_STATUS[$phase_num:$idx]="finding"; r=$((r + 1)) ;;
+      CLEAN|NA)  task_status_set "$phase_num" "$idx" "done" || true ;;
+      CONFIRMED) task_status_set "$phase_num" "$idx" "finding" || true; c=$((c + 1)) ;;
+      SUSPECT)   task_status_set "$phase_num" "$idx" "finding" || true; s=$((s + 1)) ;;
+      REJECTED)  task_status_set "$phase_num" "$idx" "finding" || true; r=$((r + 1)) ;;
     esac
   done
   mv -f "$tmp" "$res"
@@ -3952,7 +4056,7 @@ sec_finalize_phase() {
 # de runs anteriores).
 sec_refresh_findings_meta() {
   local num res v _id _rest c=0 s=0 r=0
-  for num in "${PHASE_NUMS[@]}"; do
+  for num in ${PHASE_NUMS[@]+"${PHASE_NUMS[@]}"}; do
     [ "${PH_STATUS[$num]}" = "done" ] || continue
     res=$(sec_results_file "${PH_FILE[$num]}")
     [ -f "$res" ] || continue
@@ -3964,7 +4068,7 @@ sec_refresh_findings_meta() {
       esac
     done < "$res"
   done
-  META[findings]="$c confirmados · $s suspeitos · $r rejeitados"
+  meta_set findings "$c confirmados · $s suspeitos · $r rejeitados"
   return 0
 }
 
@@ -3999,7 +4103,7 @@ sec_refresh_findings_meta() {
 # novo citando arquivo novo = a analise antiga nao o considerou). Sem
 # reaproveitamento parcial: um check invalido reanalisa a fase inteira.
 
-declare -A SX_TITLE SX_IDS SX_CK SX_SIG SX_IDX SX_A ACC_NORM SEC_SHA SEC_REUSE SEC_REUSE_AT
+# Mapas (am_*): SX_TITLE SX_IDS SX_CK SX_SIG SX_IDX SX_A ACC_NORM SEC_SHA SEC_REUSE SEC_REUSE_AT
 SX_NUMS=()
 SEC_ROOT_L=""
 SEC_ROOT_P=""
@@ -4075,24 +4179,26 @@ sec_scan_surface() {
 # SX_A[n] (candidatos a dep (a)).
 sec_index_surface() {
   local surface="$1" tmpd kind a b c d e f h k key ck
-  local -A kof=() kh=()
-  SX_NUMS=(); SX_TITLE=(); SX_IDS=(); SX_CK=(); SX_SIG=(); SX_IDX=(); SX_A=()
+  am_clear SIS_kof; am_clear SIS_kh
+  SX_NUMS=(); am_clear SX_TITLE; am_clear SX_IDS; am_clear SX_CK; am_clear SX_SIG; am_clear SX_IDX; am_clear SX_A
   tmpd=$(mktemp -d)
+  # shellcheck disable=SC2034  # d = letra do ID: o scan emite, o indice nao usa
   while IFS=$'\t' read -r kind a b c d e f; do
     case "$kind" in
-      P) SX_NUMS+=("$a"); SX_TITLE[$a]="$b"; SX_IDS[$a]="" ;;
-      I) SX_IDS[$a]+="${SX_IDS[$a]:+ }$c"; SX_IDX[$a:$c]="$b"; kof[$a:$c]="$e"; SX_SIG[$a:$c]="$f" ;;
-      A) SX_A[$a]+="$b"$'\n' ;;
+      P) SX_NUMS+=("$a"); am_set SX_TITLE "$a" "$b"; am_set SX_IDS "$a" "" ;;
+      I) am_add SX_IDS "$a" "$c" " "; am_set SX_IDX "$a:$c" "$b"; am_set SIS_kof "$a:$c" "$e"; am_set SX_SIG "$a:$c" "$f" ;;
+      A) am_add SX_A "$a" "$b"$'\n' ;;
     esac
   done < <(sec_scan_surface "$surface" "$tmpd")
   while read -r h k; do
-    kh[${k##*/}]="${h:0:16}"
+    am_set SIS_kh "${k##*/}" "${h:0:16}"
   done < <(cd "$tmpd" && find . -type f -print0 | xargs -0 -r sha256sum -- 2>/dev/null || true)
   rm -rf "$tmpd"
 
-  for key in "${!kof[@]}"; do
-    ck="${kh[${kof[$key]}]:-}"
-    if [ -n "$ck" ]; then SX_CK[$key]="$ck"; fi
+  am_keys SIS_kof
+  for key in ${AM_KEYS[@]+"${AM_KEYS[@]}"}; do
+    ck="$(am_get SIS_kh "$(am_get SIS_kof "$key")")"
+    if [ -n "$ck" ]; then am_set SX_CK "$key" "$ck"; fi
   done
   return 0
 }
@@ -4104,11 +4210,11 @@ sec_index_surface() {
 # uma por linha (qualquer celula mudada invalida).
 sec_index_access() {
   local f="$SEC_DIR/ACCESS.md" sig norm
-  ACC_NORM=()
+  am_clear ACC_NORM
   [ -f "$f" ] || return 0
   while IFS=$'\t' read -r sig norm; do
     [ -n "$sig" ] || continue
-    ACC_NORM[$sig]+="${ACC_NORM[$sig]:+$'\n'}$norm"
+    am_add ACC_NORM "$sig" "$norm" $'\n'
   done < <(LC_ALL=C awk '
     function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
     { sub(/\r$/, "") }
@@ -4148,9 +4254,9 @@ sec_access_of() {
   local num="$1" id="$2" sig
   SEC_ACC=""
   [ "${id:0:1}" = "E" ] || return 0
-  sig="${SX_SIG[$num:$id]:-}"
+  sig="$(am_get SX_SIG "$num:$id")"
   [ -n "$sig" ] || return 0
-  SEC_ACC="${ACC_NORM[$sig]:-}"
+  SEC_ACC="$(am_get ACC_NORM "$sig")"
   return 0
 }
 
@@ -4158,12 +4264,12 @@ sec_access_of() {
 # nenhum -> "-".
 sec_owasp_norm() {
   local s="$1" t i j
-  local -A seen=()
+  am_clear SON_seen
   local -a toks=()
   while [[ "$s" =~ A[0-9][0-9] ]]; do
     t="${BASH_REMATCH[0]}"
     s="${s#*"$t"}"
-    if [ -z "${seen[$t]+x}" ]; then seen[$t]=1; toks+=("$t"); fi
+    if ! am_has SON_seen "$t"; then am_set SON_seen "$t" 1; toks+=("$t"); fi
   done
   for ((i = 1; i < ${#toks[@]}; i++)); do
     t="${toks[$i]}"; j=$((i - 1))
@@ -4212,22 +4318,22 @@ sec_sha_fill() {
   local -a todo=() hs=()
   while IFS= read -r p; do
     [ -n "$p" ] || continue
-    [ -z "${SEC_SHA[$p]:-}" ] || continue
-    SEC_SHA[$p]=""
+    [ -z "$(am_get SEC_SHA "$p")" ] || continue
+    am_set SEC_SHA "$p" ""
     if [ -f "$p" ] && [ -r "$p" ]; then todo+=("$p"); fi
   done
   [ "${#todo[@]}" -gt 0 ] || return 0
-  mapfile -t hs < <(printf '%s\0' "${todo[@]}" | xargs -0 sha256sum -- 2>/dev/null || true)
+  read_lines hs < <(printf '%s\0' ${todo[@]+"${todo[@]}"} | xargs -0 sha256sum -- 2>/dev/null || true)
   if [ "${#hs[@]}" -eq "${#todo[@]}" ]; then
     for ((i = 0; i < ${#todo[@]}; i++)); do
       l="${hs[$i]#\\}"
-      SEC_SHA[${todo[$i]}]="${l:0:64}"
+      am_set SEC_SHA "${todo[$i]}" "${l:0:64}"
     done
   else
     # saida desalinhada (arquivo ilegivel no meio): um por um
-    for p in "${todo[@]}"; do
+    for p in ${todo[@]+"${todo[@]}"}; do
       l=$(sha256sum < "$p" 2>/dev/null) || l=""
-      SEC_SHA[$p]="${l:0:64}"
+      am_set SEC_SHA "$p" "${l:0:64}"
     done
   fi
   return 0
@@ -4311,19 +4417,20 @@ sec_phase_deps() {
   local num="$1" findings="$2" p l
   shift 2
   local -a cand=() logs=() out=()
-  local -A seen=()
+  am_clear SPD_seen
   for l in "$@"; do
     if [ -f "$l" ]; then logs+=("$l"); fi
   done
-  mapfile -t cand < <(
-    printf '%s' "${SX_A[$num]:-}"
+  read_lines cand < <(
+    # $(...) corta o \n final do valor: devolve antes da proxima saida
+    printf '%s\n' "$(am_get SX_A "$num")"
     if [ -f "$findings" ]; then sec_where_paths "$findings" "$num"; fi
-    if [ "${#logs[@]}" -gt 0 ]; then sec_read_paths "${logs[@]}"; fi
+    if [ "${#logs[@]}" -gt 0 ]; then sec_read_paths ${logs[@]+"${logs[@]}"}; fi
   )
-  for p in "${cand[@]}"; do
+  for p in ${cand[@]+"${cand[@]}"}; do
     sec_norm_dep "$p" || continue
-    [ -z "${seen[$SEC_NORM]+x}" ] || continue
-    seen[$SEC_NORM]=1
+    ! am_has SPD_seen "$SEC_NORM" || continue
+    am_set SPD_seen "$SEC_NORM" 1
     out+=("$SEC_NORM")
   done
   # Fase de dependencias: a saida do deps-audit.sh (fora *.stderr) tambem e
@@ -4331,15 +4438,15 @@ sec_phase_deps() {
   # sumido ou mudado = fase reanalisada. Lockfiles entram pelo Onde:/where:.
   if sec_is_deps_phase "$num"; then
     while IFS= read -r p; do
-      [ -n "$p" ] && [ -z "${seen[$p]+x}" ] || continue
-      seen[$p]=1
+      [ -n "$p" ] && ! am_has SPD_seen "$p" || continue
+      am_set SPD_seen "$p" 1
       out+=("$p")
     done < <(sec_deps_outputs)
   fi
   [ "${#out[@]}" -gt 0 ] || return 0
-  sec_sha_fill < <(printf '%s\n' "${out[@]}")
-  for p in "${out[@]}"; do
-    if [ -n "${SEC_SHA[$p]:-}" ]; then printf '%s\t%s\n' "$p" "${SEC_SHA[$p]}"; fi
+  sec_sha_fill < <(printf '%s\n' ${out[@]+"${out[@]}"})
+  for p in ${out[@]+"${out[@]}"}; do
+    if [ -n "$(am_get SEC_SHA "$p")" ]; then printf '%s\t%s\n' "$p" "$(am_get SEC_SHA "$p")"; fi
   done | LC_ALL=C sort
   return 0
 }
@@ -4417,20 +4524,20 @@ sec_migrate_legacy() {
   local num file res findings line tabs bad at dh deps_file tmp p l n_mig=0
   local kind id v summ ow wh sev poc exp ev nota
   local -a lines=() ids=() logs=()
-  for num in "${SX_NUMS[@]}"; do
+  for num in ${SX_NUMS[@]+"${SX_NUMS[@]}"}; do
     file=$(printf 'phase-%02d.md' "$num")
     res=$(sec_results_file "$file"); findings=$(sec_findings_file "$file")
     [ -f "$res" ] && [ -f "$findings" ] || continue
-    mapfile -t lines < "$res"
+    read_lines lines < "$res"
     [ "${#lines[@]}" -gt 0 ] || continue
     bad=0; ids=()
-    for line in "${lines[@]}"; do
+    for line in ${lines[@]+"${lines[@]}"}; do
       tabs="${line//[!$'\t']/}"
       if [ "${#tabs}" -ne 3 ]; then bad=1; break; fi
       ids+=("${line%%$'\t'*}")
     done
     [ "$bad" -eq 0 ] || continue
-    if [ "${ids[*]}" != "${SX_IDS[$num]:-}" ]; then
+    if [ "${ids[*]:-}" != "$(am_get SX_IDS "$num")" ]; then
       warn "Phase $num: results antigo (4 colunas) com IDs que nao batem com o SURFACE atual — nao migrado (fase sera reanalisada)"
       continue
     fi
@@ -4438,13 +4545,13 @@ sec_migrate_legacy() {
       warn "Phase $num: results antigo e anterior ao $INPUT_FILE atual — nao migrado (fase sera reanalisada)"
       continue
     fi
-    local -A m_ow=() m_sev=() m_poc=() m_seen=()
+    am_clear SML_m_ow; am_clear SML_m_sev; am_clear SML_m_poc; am_clear SML_m_seen
     while IFS=$'\037' read -r kind id v summ ow wh sev poc exp; do
       [ "$kind" = "REC" ] || continue
-      m_seen[$id]=1; m_ow[$id]="$ow"; m_sev[$id]="$sev"; m_poc[$id]="${poc//\`/}"
+      am_set SML_m_seen "$id" 1; am_set SML_m_ow "$id" "$ow"; am_set SML_m_sev "$id" "$sev"; am_set SML_m_poc "$id" "${poc//\`/}"
     done < <(sec_parse_findings "$findings" "$num")
-    for id in "${ids[@]}"; do
-      if [ -z "${m_seen[$id]+x}" ]; then bad=1; fi
+    for id in ${ids[@]+"${ids[@]}"}; do
+      if ! am_has SML_m_seen "$id"; then bad=1; fi
     done
     if [ "$bad" -ne 0 ]; then
       warn "Phase $num: findings antigo sem todos os CHECKs — nao migrado (fase sera reanalisada)"
@@ -4456,7 +4563,7 @@ sec_migrate_legacy() {
       if [ -f "$l" ]; then logs+=("$l"); fi
     done
     deps_file=$(mktemp)
-    sec_phase_deps "$num" "$findings" "${logs[@]}" > "$deps_file"
+    sec_phase_deps "$num" "$findings" ${logs[@]+"${logs[@]}"} > "$deps_file"
     while IFS=$'\t' read -r p _; do
       if [ "$p" -nt "$res" ]; then bad=1; break; fi
     done < "$deps_file"
@@ -4470,17 +4577,17 @@ sec_migrate_legacy() {
     dh=$(sha256sum < "$deps_file" | cut -c1-16)
     tmp="$res.$$.tmp"
     : > "$tmp"
-    for line in "${lines[@]}"; do
+    for line in ${lines[@]+"${lines[@]}"}; do
       IFS=$'\037' read -r id v ev nota <<< "${line//$'\t'/$'\037'}" || true
-      sec_owasp_norm "${m_ow[$id]:-}"
-      sev="${m_sev[$id]:-}"; [ -n "$sev" ] || sev="-"
+      sec_owasp_norm "$(am_get SML_m_ow "$id")"
+      sev="$(am_get SML_m_sev "$id")"; [ -n "$sev" ] || sev="-"
       poc="-"
-      if [ -n "${m_poc[$id]:-}" ] && [ -f "$AUDIT_DIR/${m_poc[$id]}" ]; then poc="${m_poc[$id]}"; fi
+      if [ -n "$(am_get SML_m_poc "$id")" ] && [ -f "$AUDIT_DIR/$(am_get SML_m_poc "$id")" ]; then poc="$(am_get SML_m_poc "$id")"; fi
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-        "$id" "$v" "$ev" "$nota" "${SX_CK[$num:$id]:--}" "$SEC_OW" "$sev" "$dh" "$poc" >> "$tmp"
+        "$id" "$v" "$ev" "$nota" "$(am_get SX_CK "$num:$id" "-")" "$SEC_OW" "$sev" "$dh" "$poc" >> "$tmp"
     done
     mv -f "$tmp" "$res"
-    sec_archive_phase "$file" "$num" "${SX_TITLE[$num]:-}" "$deps_file" "$at" "migrado"
+    sec_archive_phase "$file" "$num" "$(am_get SX_TITLE "$num")" "$deps_file" "$at" "migrado"
     rm -f "$deps_file"
     n_mig=$((n_mig + 1))
     log "Phase $num: migrada (results de 4 colunas -> 9 colunas + store; analisada em $at)"
@@ -4503,7 +4610,7 @@ sec_prepare() {
 # sem fork (redirecionamento) e calcula os sha256 de todos os deps num unico
 # sha256sum: 208 fases precisam ser rapidas.
 sec_compute_reuse() {
-  SEC_REUSE=(); SEC_REUSE_AT=()
+  am_clear SEC_REUSE; am_clear SEC_REUSE_AT
   if $FULL; then
     log "--full: store ignorado — todas as fases serao reanalisadas (e arquivadas de novo)"
     return 0
@@ -4514,15 +4621,15 @@ sec_compute_reuse() {
   [ -d "$SEC_STORE" ] || return 0
 
   local num id ck st k v line p ok maxat pv at
-  local -A cok=() c_at=() c_paths=()
+  am_clear SCR_cok; am_clear SCR_c_at; am_clear SCR_c_paths
   local -a want=() dl=() acand=() acur=()
 
-  for num in "${PHASE_NUMS[@]}"; do
-    for id in ${SX_IDS[$num]:-}; do
-      ck="${SX_CK[$num:$id]:-}"
+  for num in ${PHASE_NUMS[@]+"${PHASE_NUMS[@]}"}; do
+    for id in $(am_get SX_IDS "$num"); do
+      ck="$(am_get SX_CK "$num:$id")"
       [ -n "$ck" ] || continue
-      [ -z "${cok[$ck]+x}" ] || continue
-      cok[$ck]=0
+      ! am_has SCR_cok "$ck" || continue
+      am_set SCR_cok "$ck" 0
       st="$SEC_STORE/$ck"
       [ -f "$st/meta" ] && [ -f "$st/result.tsv" ] && [ -f "$st/block.md" ] \
         && [ -f "$st/deps.tsv" ] && [ -f "$st/access" ] || continue
@@ -4538,32 +4645,33 @@ sec_compute_reuse() {
       IFS= read -r -d '' line < "$st/access" || true
       sec_access_of "$num" "$id"
       [ "${line%$'\n'}" = "$SEC_ACC" ] || continue
-      mapfile -t dl < "$st/deps.tsv"
-      c_paths[$ck]=$'\n'
-      for line in "${dl[@]}"; do
+      read_lines dl < "$st/deps.tsv"
+      am_set SCR_c_paths "$ck" $'\n'
+      for line in ${dl[@]+"${dl[@]}"}; do
         want+=("${line%%$'\t'*}")
-        c_paths[$ck]+="${line%%$'\t'*}"$'\n'
+        am_add SCR_c_paths "$ck" "${line%%$'\t'*}"$'\n'
       done
       want+=("$st/deps.tsv")
-      cok[$ck]=1; c_at[$ck]="$at"
+      am_set SCR_cok "$ck" 1; am_set SCR_c_at "$ck" "$at"
     done
   done
 
-  if [ "${#want[@]}" -gt 0 ]; then sec_sha_fill < <(printf '%s\n' "${want[@]}"); fi
+  if [ "${#want[@]}" -gt 0 ]; then sec_sha_fill < <(printf '%s\n' ${want[@]+"${want[@]}"}); fi
 
-  for ck in "${!cok[@]}"; do
-    [ "${cok[$ck]}" = 1 ] || continue
-    mapfile -t dl < "$SEC_STORE/$ck/deps.tsv"
-    for line in "${dl[@]}"; do
-      if [ "${SEC_SHA[${line%%$'\t'*}]:-}" != "${line#*$'\t'}" ]; then cok[$ck]=0; break; fi
+  am_keys SCR_cok
+  for ck in ${AM_KEYS[@]+"${AM_KEYS[@]}"}; do
+    [ "$(am_get SCR_cok "$ck")" = 1 ] || continue
+    read_lines dl < "$SEC_STORE/$ck/deps.tsv"
+    for line in ${dl[@]+"${dl[@]}"}; do
+      if [ "$(am_get SEC_SHA "${line%%$'\t'*}")" != "${line#*$'\t'}" ]; then am_set SCR_cok "$ck" 0; break; fi
     done
   done
 
-  for num in "${PHASE_NUMS[@]}"; do
-    [ -n "${SX_IDS[$num]:-}" ] || continue
+  for num in ${PHASE_NUMS[@]+"${PHASE_NUMS[@]}"}; do
+    [ -n "$(am_get SX_IDS "$num")" ] || continue
     acur=()
-    mapfile -t acand <<< "${SX_A[$num]:-}"
-    for p in "${acand[@]}"; do
+    read_lines acand <<< "$(am_get SX_A "$num")"
+    for p in ${acand[@]+"${acand[@]}"}; do
       if sec_norm_dep "$p"; then acur+=("$SEC_NORM"); fi
     done
     # fase de dependencias: todo arquivo de saida de hoje tem de estar nos deps
@@ -4574,15 +4682,15 @@ sec_compute_reuse() {
       done < <(sec_deps_outputs)
     fi
     ok=1; maxat=""
-    for id in ${SX_IDS[$num]}; do
-      ck="${SX_CK[$num:$id]:-}"
-      if [ -z "$ck" ] || [ "${cok[$ck]:-0}" != 1 ]; then ok=0; break; fi
-      for p in "${acur[@]}"; do
-        if [[ "${c_paths[$ck]}" != *$'\n'"$p"$'\n'* ]]; then ok=0; break 2; fi
+    for id in $(am_get SX_IDS "$num"); do
+      ck="$(am_get SX_CK "$num:$id")"
+      if [ -z "$ck" ] || [ "$(am_get SCR_cok "$ck" "0")" != 1 ]; then ok=0; break; fi
+      for p in ${acur[@]+"${acur[@]}"}; do
+        if [[ "$(am_get SCR_c_paths "$ck")"$'\n' != *$'\n'"$p"$'\n'* ]]; then ok=0; break 2; fi
       done
-      if [[ "${c_at[$ck]}" > "$maxat" ]]; then maxat="${c_at[$ck]}"; fi
+      if [[ "$(am_get SCR_c_at "$ck")" > "$maxat" ]]; then maxat="$(am_get SCR_c_at "$ck")"; fi
     done
-    if [ "$ok" -eq 1 ]; then SEC_REUSE[$num]=1; SEC_REUSE_AT[$num]="$maxat"; fi
+    if [ "$ok" -eq 1 ]; then am_set SEC_REUSE "$num" 1; am_set SEC_REUSE_AT "$num" "$maxat"; fi
   done
   return 0
 }
@@ -4599,9 +4707,9 @@ sec_restore_phase() {
   tmpf="$findings.$$.tmp"; tmpr="$res.$$.tmp"
   printf '# Findings: Phase %s — %s\n' "$num" "$title" > "$tmpf"
   : > "$tmpr"
-  for id in ${SX_IDS[$num]}; do
-    ck="${SX_CK[$num:$id]}"; st="$SEC_STORE/$ck"
-    mapfile -t blk < "$st/block.md"
+  for id in $(am_get SX_IDS "$num"); do
+    ck="$(am_get SX_CK "$num:$id")"; st="$SEC_STORE/$ck"
+    read_lines blk < "$st/block.md"
     first="${blk[0]:-}"
     if ! [[ "$first" =~ ^CHECK\ ([GEF][0-9]+): ]]; then rm -f "$tmpf" "$tmpr"; return 1; fi
     old="${BASH_REMATCH[1]}"
@@ -4619,15 +4727,15 @@ sec_restore_phase() {
     if [ "$pocs" != "-" ] && [ -f "$st/poc.sh" ]; then
       cp -f "$st/poc.sh" "$AUDIT_DIR/poc/$id.sh"; poc="poc/$id.sh"
     fi
-    dh="${SEC_SHA[$st/deps.tsv]:-}"
+    dh="$(am_get SEC_SHA "$st/deps.tsv")"
     if [ -z "$dh" ]; then dh=$(sha256sum < "$st/deps.tsv"); fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
       "$id" "$v" "$ev" "$nota" "$ck" "$ow" "$sev" "${dh:0:16}" "$poc" >> "$tmpr"
-    idx="${SX_IDX[$num:$id]:-}"
+    idx="$(am_get SX_IDX "$num:$id")"
     if [ -n "$idx" ]; then
       case "$v" in
-        CLEAN|NA) TK_STATUS[$num:$idx]="done" ;;
-        *)        TK_STATUS[$num:$idx]="finding" ;;
+        CLEAN|NA) task_status_set "$num" "$idx" "done" || true ;;
+        *)        task_status_set "$num" "$idx" "finding" || true ;;
       esac
     fi
   done
@@ -4647,10 +4755,10 @@ sec_restore_phase() {
 sec_state_init() {
   local num file i n_reuse=0
   sec_compute_reuse
-  for num in "${PHASE_NUMS[@]}"; do
+  for num in ${PHASE_NUMS[@]+"${PHASE_NUMS[@]}"}; do
     [ "${PH_STATUS[$num]}" != "skipped" ] || continue
     file="${PH_FILE[$num]}"
-    if [ "${SEC_REUSE[$num]:-0}" = "1" ]; then
+    if [ "$(am_get SEC_REUSE "$num" "0")" = "1" ]; then
       if sec_restore_phase "$num" "$file" "${PH_TITLE[$num]}"; then
         PH_STATUS[$num]="done"
         PH_GATES[$num]="skip skip skip skip"
@@ -4658,18 +4766,18 @@ sec_state_init() {
         continue
       fi
       warn "Phase $num: store ilegivel — fase sera reanalisada"
-      unset "SEC_REUSE[$num]"
+      am_unset SEC_REUSE "$num"
     fi
     if [ "${PH_STATUS[$num]}" = "done" ]; then
       PH_STATUS[$num]="pending"
-      for ((i = 1; i <= ${TK_COUNT[$num]:-0}; i++)); do TK_STATUS[$num:$i]="pending"; done
+      for ((i = 1; i <= ${TK_COUNT[$num]:-0}; i++)); do task_status_set "$num" "$i" "pending" || true; done
     fi
   done
-  META[reused]="$n_reuse"
+  meta_set reused "$n_reuse"
   if [ "$n_reuse" -gt 0 ]; then
     log "Re-auditoria incremental: $n_reuse de ${#PHASE_NUMS[@]} fase(s) reaproveitada(s) do store (codigo inalterado)"
   fi
-  SEC_IDS=(); SEC_IDX=()
+  SEC_IDS=(); am_clear SEC_IDX
   sec_refresh_findings_meta
 }
 
@@ -4832,12 +4940,13 @@ run_phase_security() {
         done
       fi
       deps_file="$LOG_DIR/${phase_file%.md}.deps.tsv"
-      sec_phase_deps "$phase_num" "$findings" "${an_logs[@]}" > "$deps_file"
+      sec_phase_deps "$phase_num" "$findings" ${an_logs[@]+"${an_logs[@]}"} > "$deps_file"
       dh=$(sha256sum < "$deps_file" | cut -c1-16)
       sec_finalize_phase "$phase_file" "$phase_num" "$dh"
       sec_archive_phase "$phase_file" "$phase_num" "$phase_title" "$deps_file" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
       # no perfil security uma fase do .progress pode ser reanalisada (codigo mudou)
       is_phase_done "$phase_file" || mark_phase_done "$phase_file"
+      # shellcheck disable=SC1010  # "done" aqui e o status passado, nao o fim de laco
       state_phase_end "$phase_num" done
       sec_refresh_findings_meta
       state_flush
@@ -4867,8 +4976,8 @@ sec_severity_of() {
 sec_final_report() {
   local num file res findings id v ev _nota sev any=0
   echo ""
-  log "ACHADOS DA AUDITORIA (${META[findings]:-sem placar})"
-  for num in "${PHASE_NUMS[@]}"; do
+  log "ACHADOS DA AUDITORIA ($(meta_get findings || printf "%s" "sem placar"))"
+  for num in ${PHASE_NUMS[@]+"${PHASE_NUMS[@]}"}; do
     [ "${PH_STATUS[$num]}" = "done" ] || continue
     file="${PH_FILE[$num]}"
     res=$(sec_results_file "$file")
@@ -4888,7 +4997,7 @@ sec_final_report() {
   [ "$any" -eq 1 ] || printf '    nenhum achado nas fases concluidas\n'
   echo ""
   log "Artefatos da auditoria: $AUDIT_DIR/ (findings/, poc/, evidence/, results/, store/)"
-  log "Fases reaproveitadas do store neste run: ${META[reused]:-0} (--full reanalisa tudo)"
+  log "Fases reaproveitadas do store neste run: $(meta_get reused || printf "%s" "0") (--full reanalisa tudo)"
   log "Auditoria de dependencias: ${DEPS_SUMMARY:-nao executada}"
   return 0
 }
@@ -5013,7 +5122,7 @@ main() {
       echo -e "  ${BLUE}[$num] $title (fora de --to)${NC}"
     elif [ "$PROFILE" = "security" ]; then
       # perfil security: feita = reaproveitavel do store, nao o .progress
-      if [ "${SEC_REUSE[$num]:-0}" = "1" ]; then
+      if [ "$(am_get SEC_REUSE "$num" "0")" = "1" ]; then
         echo -e "  ${GREEN}[$num] $title (ja completada) — reaproveitada do store${NC}"
       else
         echo -e "  ${YELLOW}[$num] $title${NC}"
@@ -5057,8 +5166,8 @@ main() {
 
     if [ "$PROFILE" = "security" ]; then
       # materializada do store no state_init: nenhuma sessao de engine
-      if [ "${SEC_REUSE[$num]:-0}" = "1" ]; then
-        success "Phase $num: reaproveitada (codigo inalterado desde ${SEC_REUSE_AT[$num]:-?})"
+      if [ "$(am_get SEC_REUSE "$num" "0")" = "1" ]; then
+        success "Phase $num: reaproveitada (codigo inalterado desde $(am_get SEC_REUSE_AT "$num" "?"))"
         reused_phases+=("$title")
         continue
       fi
@@ -5132,7 +5241,7 @@ main() {
   if [ ${#reused_phases[@]} -gt 0 ]; then
     echo ""
     log "Reaproveitadas do store (${#reused_phases[@]}) — codigo inalterado, nenhuma sessao:"
-    for phase in "${reused_phases[@]}"; do printf '    %s\n' "$phase"; done
+    for phase in ${reused_phases[@]+"${reused_phases[@]}"}; do printf '    %s\n' "$phase"; done
   fi
 
   if [ ${#failed_phases[@]} -gt 0 ]; then

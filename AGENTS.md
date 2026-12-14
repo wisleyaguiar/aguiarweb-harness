@@ -27,7 +27,7 @@ claude plugin validate . --strict
 - `skills/*/SKILL.md` are thin wrappers that read `commands/*.md` and `agents/*.md`. Put behavior in the command or agent, not in the wrapper.
 - The routers (`commands/init.md`, `plan.md`, `ai-context.md`) hold no template or interview content. The agents and `commands/init/*.md` own it.
 - Scripts must run on macOS Bash 3.2: no `declare -A`, `mapfile`, `${var,,}`, or fractional `read -t`. `test-ralph.sh` greps `ralph.sh` and `ralph-watch.sh` for these, and the macOS CI job runs the checks on `/bin/bash`.
-- Commands never write to git. Only `ralph.sh` commits, once per validated phase.
+- Commands never write to git. Only `ralph.sh` commits, once per validated phase. One exception: `/security:recon` adds `/.spec/security/` to `.git/info/exclude` (unless the project already tracks it), so audit files and proofs of concept never reach a remote.
 - Commit messages follow Conventional Commits, for example `fix(ralph): ...` or `chore(release): ...`.
 
 ## Releases

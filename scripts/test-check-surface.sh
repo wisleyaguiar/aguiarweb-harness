@@ -546,6 +546,7 @@ for impl in gawk mawk busybox; do
     ln -s "$(command -v "$impl")" "$shim/awk"
   fi
   PATH="$shim:$ORIG_PATH"
+  # shellcheck disable=SC2034  # nome do awk da rodada, para quem depura
   FLAVOR="$impl"
   echo -e "${YELLOW}== awk: $impl${NC}"
   run_suite
