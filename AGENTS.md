@@ -26,7 +26,7 @@ claude plugin validate . --strict
 - Change `README.md` and `README.pt-BR.md` together. They mirror each other.
 - `skills/*/SKILL.md` are thin wrappers that read `commands/*.md` and `agents/*.md`. Put behavior in the command or agent, not in the wrapper.
 - The routers (`commands/init.md`, `plan.md`, `ai-context.md`) hold no template or interview content. The agents and `commands/init/*.md` own it.
-- Scripts must run on macOS Bash 3.2: no `declare -A`, `mapfile`, `${var,,}`, or fractional `read -t`. `test-ralph.sh` greps `ralph.sh`, `ralph-watch.sh`, `sail-guard.sh`, and `check-*.sh` for these, and the macOS CI job runs the checks on `/bin/bash`.
+- Scripts must run on macOS Bash 3.2: no `declare -A`, `mapfile`, `${var,,}`, or fractional `read -t`. `test-ralph.sh` greps `ralph.sh`, `ralph-watch.sh`, `sail-guard.sh`, and `check-*.sh` for these, but CI runs on Linux only: the real Bash 3.2 and BSD tools are tested on a Mac before each release.
 - Commands never write to git. Only `ralph.sh` commits, once per validated phase. One exception: `/security:recon` adds `/.spec/security/` to `.git/info/exclude` (unless the project already tracks it), so audit files and proofs of concept never reach a remote.
 - Commit messages follow Conventional Commits, for example `fix(ralph): ...` or `chore(release): ...`.
 
@@ -34,6 +34,14 @@ claude plugin validate . --strict
 
 Installed users get changes only when the version changes. To release:
 
-1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
-2. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugin.json`, and `package.json`, and the `bc-harness--v<version>` tag in the OpenCode install command of both READMEs. Never set a version in `.claude-plugin/marketplace.json`.
-3. Commit as `chore(release): bump version to x.y.z`, then run `claude plugin tag` to create the `bc-harness--vx.y.z` tag.
+1. On a Mac with tmux installed, run the checks on the system Bash 3.2. Don't release if one fails:
+
+   ```bash
+   (export PATH="/bin:$PATH" RALPH_NO_TIMEOUT_BIN=1
+   case "$(bash -c 'echo $BASH_VERSION')" in 3.2*) ;; *) echo "expected Bash 3.2 first in PATH"; exit 1 ;; esac
+   scripts/check-init-drift.sh && scripts/check-codex-plugin.sh && scripts/test-ralph.sh)
+   ```
+
+2. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading.
+3. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `plugin.json`, and `package.json`, and the `bc-harness--v<version>` tag in the OpenCode install command of both READMEs. Never set a version in `.claude-plugin/marketplace.json`.
+4. Commit as `chore(release): bump version to x.y.z`, then run `claude plugin tag` to create the `bc-harness--vx.y.z` tag.
