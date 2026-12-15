@@ -10,6 +10,7 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 
 | Host | Version | Date | What ran | Result |
 |---|---|---|---|---|
+| Local macOS: bash 5 and `/bin/bash` 3.2 | — | 2026-12-15 | `scripts/test-ralph.sh` (719 asserts, with and without the built-in `timeout` forced; cases S38 and S39 red against the `ralph.sh` before the fixes, green with it), `scripts/check-shell.sh`, `scripts/check-init-drift.sh`, `scripts/check-codex-plugin.sh`, `claude plugin validate . --strict` | pass |
 | OpenCode | 2.4.5 | 2026-12-06 | `opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.13.0'`: installed at the tag commit `8519ddd`, and the 8 commands loaded once. Added next to the bare spec, it kept both entries (two `bc-harness` plugins) until the bare one was removed. While both entries existed, `opencode plugin check` reported the tag as `check failed` and the bare spec as `update available`, after a docs-only merge on `main`. With the tag alone, `plugin check` reported it `current` and `plugin update` on it found nothing to update (both exit 0). | pass |
 | OpenCode | 2.4.5 | 2026-12-06 | `opencode plugin update` on the `github:wisleyaguiar/aguiarweb-harness` install: bc-harness moved to the head of `main` (`605bcc7`, the release merge, `package.json` at 0.13.0), not to the tag commit `8519ddd`, and the 8 commands loaded. The 0.12.0 copies stay in the cache. | pass |
 | OpenCode | 2.4.5 | 2026-12-06 | User report: a `/bc-harness-*` command typed in the OpenCode terminal interface worked, with the plugin from the PR #25 branch. After the merge, the plugin installed with `github:wisleyaguiar/aguiarweb-harness` (from `main`) listed the 8 commands in `command.list`. | pass |
@@ -37,6 +38,7 @@ Add a row for each run. Name the version, the date, and exactly what ran.
 
 ## Not run live yet
 
+- The security pipeline on a real project: `/security:recon`, `/security:sandbox`, and `/security:triage`, `check-sandbox.sh --live` with Docker, and `ralph.sh --profile security` with a real engine. Only the mock suites ran.
 - OpenCode Desktop: a slash command typed there.
 - OpenCode: `/bc-harness-init`, `/bc-harness-plan`, and `/bc-harness-ai-context` end to end, with their subagents.
 - OpenCode: whether a second install of the same `git+file://` spec refreshes the cached copy. One retry with a new path worked, but it also waited for the commands to load, so the cause was not isolated.
