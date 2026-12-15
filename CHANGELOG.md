@@ -10,9 +10,13 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ### Changed
 
-- The merged security code runs on macOS Bash 3.2: string maps use `am_*` helpers instead of associative arrays, `read_lines` replaces `mapfile`, and `ralph.sh` falls back to `gtimeout` or a built-in `timeout` when coreutils is missing.
+- The merged security code runs on macOS Bash 3.2: string maps use `am_*` helpers instead of associative arrays, `read_lines` replaces `mapfile`, and `ralph.sh` and `check-sandbox.sh` fall back to `gtimeout` or a built-in `timeout` when coreutils is missing.
 
 - The OpenCode install command pins a release tag (`#bc-harness--v<version>`). The bare `github:` spec installs the head of `main`, and `opencode plugin update` moved it to unreleased merges too. `check-codex-plugin.sh` checks that both READMEs name the current version.
+
+### Fixed
+
+- `ralph.sh` no longer slows down on plans with many phases. Each write of the panel state (`run.tsv`) searched the whole task list in a subshell, twice per task: about 12 s per write with 208 phases of 6 tasks on Bash 3.2, now 0.03 s.
 
 ## [0.13.0] - 2026-12-06
 

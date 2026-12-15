@@ -1465,6 +1465,12 @@ case_live_valid() {
   expect_false "nenhuma chamada do sandbox.sh fora de 1800s (up) / 300s (resto)" odd_timeouts
   expect_false "nenhum container sobra" test -e "$ST/up"
   expect_true "sonda de egress foi ao IP e ao hostname publicos" grep -qx 'curl http://example.com' "$ST/curl.log"
+
+  fresh
+  ARGS=(--live); FAKE_ENV=(RALPH_NO_TIMEOUT_BIN=1)
+  expect_pass "sem timeout(1), o live passa com o timeout minimo do ralph.sh"
+  expect_true "SUMMARY do live sem timeout(1)" grep -qE '^SUMMARY static_errors=0 live=pass reset_seconds=[0-9]+ approval=none errors=0 warnings=0$' "$OUT"
+  expect_false "timeout(1) nao foi chamado" test -e "$ST/timeout.log"
 }
 
 # live_red <descricao> <agulha> [VAR=VALOR...]: o live reprova, o down e tentado

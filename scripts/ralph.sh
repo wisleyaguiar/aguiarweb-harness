@@ -727,12 +727,6 @@ preflight_security() {
     warn "Perfil security nao roda suite de testes: --test-cmd / RALPH_TEST_CMD ignorados."
   fi
 
-  if ! command -v timeout > /dev/null 2>&1; then
-    fail "timeout(1) nao encontrado: o perfil security precisa dele para limitar cada PoC."
-    fail "Instale o coreutils antes de rodar a auditoria."
-    exit 1
-  fi
-
   if [ ! -f "$SANDBOX_SH" ]; then
     fail "Sandbox ausente: $SANDBOX_SH nao existe."
     fail "Monte e aprove o sandbox com /security:sandbox antes de rodar a auditoria."
@@ -1193,9 +1187,9 @@ PH_GATES=()
 PH_MODEL=()
 PH_EFFORT=()
 PH_RSRC=()
-TK_KEYS=()
 TK_TITLES=()
 TK_STATUSES=()
+TK_BASE=()
 TK_COUNT=()
 PHASE_NUMS=()
 
@@ -1222,18 +1216,17 @@ meta_get() {
   printf '%s' "${META_VALUES[$slot]}"
 }
 
+# O state_init adiciona as tasks de cada fase em sequencia: a task I da fase N
+# fica em TK_BASE[N] + I - 1. O indice pode vir do texto do verificador.
 task_slot() {
-  local key="$1:$2" i
-  for ((i = 0; i < ${#TK_KEYS[@]}; i++)); do
-    [ "${TK_KEYS[$i]}" = "$key" ] && { printf '%s' "$i"; return 0; }
-  done
-  return 1
+  case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
+  [ "$2" -le "${TK_COUNT[$1]:-0}" ] || return 1
+  printf '%s' "$((TK_BASE[$1] + $2 - 1))"
 }
 
 task_add() {
-  TK_KEYS+=("$1:$2")
-  TK_TITLES+=("$3")
-  TK_STATUSES+=("$4")
+  TK_TITLES+=("$1")
+  TK_STATUSES+=("$2")
 }
 
 task_status_get() {
@@ -1246,12 +1239,6 @@ task_status_set() {
   local slot
   slot=$(task_slot "$1" "$2") || return 1
   TK_STATUSES[$slot]="$3"
-}
-
-task_title_get() {
-  local slot
-  slot=$(task_slot "$1" "$2") || return 1
-  printf '%s' "${TK_TITLES[$slot]}"
 }
 
 # Titulos das tasks de uma fase, uma por linha, sem o ruido de markdown.
@@ -1304,7 +1291,7 @@ phase_task_files() {
 state_flush() {
   local tmp="$RUN_STATE.$$"
   {
-    local num i
+    local num i slot
     for ((i = 0; i < ${#META_KEYS[@]}; i++)); do
       printf 'META\t%s\t%s\n' "${META_KEYS[$i]}" "${META_VALUES[$i]}"
     done
@@ -1316,9 +1303,10 @@ state_flush() {
         printf 'ROUTE\t%s\t%s\t%s\t%s\n' "$num" \
           "${PH_MODEL[$num]:--}" "${PH_EFFORT[$num]:--}" "${PH_RSRC[$num]:--}"
       fi
+      # Sem $( ) por task: com 208 fases, os subshells custavam segundos por flush.
       for ((i = 1; i <= ${TK_COUNT[$num]:-0}; i++)); do
-        printf 'TASK\t%s\t%s\t%s\t%s\n' "$num" "$i" \
-          "$(task_status_get "$num" "$i")" "$(task_title_get "$num" "$i")"
+        slot=$((TK_BASE[num] + i - 1))
+        printf 'TASK\t%s\t%s\t%s\t%s\n' "$num" "$i" "${TK_STATUSES[$slot]}" "${TK_TITLES[$slot]}"
       done
     done
   } > "$tmp" 2>/dev/null && mv -f "$tmp" "$RUN_STATE" 2>/dev/null || rm -f "$tmp" 2>/dev/null
@@ -1334,7 +1322,7 @@ state_init() {
   META_KEYS=(); META_VALUES=()
   PH_FILE=(); PH_TITLE=(); PH_STATUS=(); PH_ATTEMPT=(); PH_GATES=()
   PH_MODEL=(); PH_EFFORT=(); PH_RSRC=()
-  TK_KEYS=(); TK_TITLES=(); TK_STATUSES=(); TK_COUNT=(); PHASE_NUMS=()
+  TK_TITLES=(); TK_STATUSES=(); TK_BASE=(); TK_COUNT=(); PHASE_NUMS=()
   meta_set project "$(basename "$(pwd)")"
   meta_set engine "$ENGINE"
   meta_set input "$INPUT_FILE"
@@ -1372,11 +1360,12 @@ state_init() {
     fi
 
     i=0
+    TK_BASE[$num]=${#TK_TITLES[@]}
     while IFS= read -r t; do
       i=$((i + 1))
       # Fase ja concluida em run anterior: as tasks dela estao feitas.
-      if [ "${PH_STATUS[$num]}" = "done" ]; then task_add "$num" "$i" "$t" "done"
-      else task_add "$num" "$i" "$t" pending; fi
+      if [ "${PH_STATUS[$num]}" = "done" ]; then task_add "$t" "done"
+      else task_add "$t" pending; fi
     done < <(phase_task_titles "$file")
     TK_COUNT[$num]="$i"
   done < <(manifest_entries)
@@ -3007,18 +2996,17 @@ am_add() {
   am_set "$1" "$2" "${cur}${cur:+${4:-}}$3"
 }
 am_has() { am_key "$1" "$2"; [ -n "${!AM_VAR+x}" ]; }
-am_unset() { am_key "$1" "$2"; unset "$AM_VAR"; }
 # am_get MAPA CHAVE [DEFAULT]: o default vale para chave ausente ou vazia, como ${m[k]:-d}.
 am_get() { am_key "$1" "$2"; printf '%s' "${!AM_VAR:-${3:-}}"; }
-am_count() { eval "AM_N=\${#_MK_$1[@]}"; printf '%s' "$AM_N"; }
 am_keys() { eval "AM_KEYS=(\${_MK_$1[@]+\"\${_MK_$1[@]}\"})"; }
+am_count() { am_keys "$1"; printf '%s' "${#AM_KEYS[@]}"; }
 am_clear() {
   local v
   eval "for v in \${!_M_$1__@}; do unset \"\$v\"; done; _MK_$1=()"
 }
 
 # timeout(1) e do GNU coreutils; o macOS nao traz. Sem ele: gtimeout (Homebrew)
-# ou esta versao minima, com a interface usada aqui ([-k N] SEGUNDOS cmd...) e o
+# ou esta versao minima, com a interface usada aqui ([-k N] SEGUNDOS cmd..., inteiros) e o
 # mesmo exit 124 ao estourar. RALPH_NO_TIMEOUT_BIN=1 forca a versao minima (teste).
 if [ -z "${RALPH_NO_TIMEOUT_BIN:-}" ] && command -v timeout > /dev/null 2>&1; then
   :
@@ -3026,37 +3014,42 @@ elif [ -z "${RALPH_NO_TIMEOUT_BIN:-}" ] && command -v gtimeout > /dev/null 2>&1;
   timeout() { gtimeout "$@"; }
 else
   timeout() {
-    local kill_after="" secs pid watcher flag kids rc=0
+    local kill_after="" secs pid watcher flag n=0 rc=0 prev_engine="${ENGINE_PID:-}"
     if [ "$1" = "-k" ]; then kill_after="$2"; shift 2; fi
     secs="$1"; shift
     flag=$(mktemp)
     rm -f "$flag"
-    "$@" &
+    # set -m: cada job lidera o proprio grupo, como no GNU. O sinal vai ao grupo
+    # (-PID) e alcanca os netos, que segurariam o pipe de um $(timeout ...).
+    set -m
+    # <&0: sem isto o bash troca o stdin do job por /dev/null (com set -m, ainda em $( ))
+    "$@" <&0 &
     pid=$!
     (
-      sleep "$secs"
+      # De 1 em 1s, e nao um sleep so: se o ralph morrer, o vigia sai logo depois
+      # do comando, sem sobrar para sinalizar um PID ja reusado.
+      while [ "$n" -lt "$secs" ]; do
+        sleep 1
+        kill -0 -- "-$pid" || exit 0
+        n=$((n + 1))
+      done
       : > "$flag"
-      # pai antes dos filhos: morto o filho primeiro, o script seguiria para a
-      # proxima linha antes de o TERM chegar nele
-      kids=$(pgrep -P "$pid" 2> /dev/null || true)
-      kill -TERM "$pid" 2> /dev/null || exit 0
-      [ -z "$kids" ] || kill -TERM $kids 2> /dev/null || true
-      if [ -n "$kill_after" ]; then
-        sleep "$kill_after"
-        kill -KILL "$pid" $kids 2> /dev/null || true
-      fi
-    ) 2> /dev/null &
+      kill -TERM -- "-$pid" || exit 0
+      # processo parado (leu o terminal em background) so recebe o TERM ao continuar
+      kill -CONT -- "-$pid" || exit 0
+      [ -n "$kill_after" ] || exit 0
+      sleep "$kill_after"
+      kill -KILL -- "-$pid" || exit 0
+    ) < /dev/null > /dev/null 2>&1 &
     watcher=$!
-    # Job em background ignora SIGINT: no ENGINE_PID, o on_exit o mata num Ctrl-C.
-    local prev_engine="${ENGINE_PID:-}"
-    ENGINE_PID="$pid"
+    set +m
+    # Fora do grupo do ralph, o Ctrl-C nao chega no comando: o on_exit mata o grupo.
+    ENGINE_PID="-$pid"
     # { } 2>: cala o "Terminated" que o bash imprime ao colher um job morto por sinal
     { wait "$pid"; } 2> /dev/null || rc=$?
     ENGINE_PID="$prev_engine"
     [ -e "$flag" ] && rc=124
-    # comando ja saiu: o vigia (e o sleep dele) nao tem mais o que fazer
-    pkill -P "$watcher" 2> /dev/null || true
-    kill "$watcher" 2> /dev/null || true
+    kill -- "-$watcher" 2> /dev/null || true
     { wait "$watcher"; } 2> /dev/null || true
     rm -f "$flag"
     return "$rc"
@@ -4766,7 +4759,7 @@ sec_state_init() {
         continue
       fi
       warn "Phase $num: store ilegivel — fase sera reanalisada"
-      am_unset SEC_REUSE "$num"
+      am_set SEC_REUSE "$num" 0
     fi
     if [ "${PH_STATUS[$num]}" = "done" ]; then
       PH_STATUS[$num]="pending"
@@ -5058,9 +5051,10 @@ on_exit() {
   fi
   # Sessao ou teste ainda vivo (sinal no meio do bg_wait): para ele, nao o deixa
   # editando o repo sozinho. Filhos primeiro: o pai morto os deixaria orfaos.
+  # Com "-" na frente (timeout minimo) e um grupo: o kill pega todos de uma vez.
   if [ -n "$ENGINE_PID" ]; then
-    pkill -TERM -P "$ENGINE_PID" 2>/dev/null || true
-    kill -TERM "$ENGINE_PID" 2>/dev/null || true
+    pkill -TERM -P "${ENGINE_PID#-}" 2>/dev/null || true
+    kill -TERM -- "$ENGINE_PID" 2>/dev/null || true
   fi
   stop_dashboard
   worktree_verify_cleanup

@@ -125,7 +125,16 @@ fi
 ROOT=$(cd "$ROOT" && pwd -P) || die_early "raiz do repositorio nao encontrada."
 REAL_ENV="$ROOT/.env"
 
-TIMEOUT_BIN=$(command -v timeout 2> /dev/null || true)
+# Prefixo que limita o tempo de um comando. Sem timeout(1) (macOS sem coreutils), usa o
+# do ralph.sh, que cai no gtimeout ou na versao minima; o on_exit dele leva o Ctrl-C ao
+# comando. RALPH_NO_TIMEOUT_BIN=1 forca esse caminho (teste).
+if [ -z "${RALPH_NO_TIMEOUT_BIN:-}" ] && command -v timeout > /dev/null 2>&1; then
+  LIMIT=(timeout)
+else
+  # shellcheck disable=SC2016  # expande no bash filho
+  LIMIT=(bash -c 'f="$1"; shift; cmd=("$@"); set --; RALPH_LIB_ONLY=1; source "$f"
+    trap on_exit INT TERM HUP; timeout "${cmd[@]}"' _ "$(cd "$(dirname "$0")" && pwd)/ralph.sh")
+fi
 
 TMP=$(mktemp -d)
 PROJECT=""
@@ -136,19 +145,11 @@ DOWN_DONE=0
 sb() {
   local t="$1"
   shift
-  if [ -n "$TIMEOUT_BIN" ]; then
-    ( cd "$ROOT" && exec "$TIMEOUT_BIN" "$t" bash "$SCRIPT" "$@" ) < /dev/null
-  else
-    ( cd "$ROOT" && exec bash "$SCRIPT" "$@" ) < /dev/null
-  fi
+  ( cd "$ROOT" && exec "${LIMIT[@]}" "$t" bash "$SCRIPT" "$@" ) < /dev/null
 }
 
 dk() {
-  if [ -n "$TIMEOUT_BIN" ]; then
-    "$TIMEOUT_BIN" 120 docker "$@" < /dev/null
-  else
-    docker "$@" < /dev/null
-  fi
+  "${LIMIT[@]}" 120 docker "$@" < /dev/null
 }
 
 # Uma vez tentado o "up", o "down" e sempre tentado antes de sair (salvo --keep-up).

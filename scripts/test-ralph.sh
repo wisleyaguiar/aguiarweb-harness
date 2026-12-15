@@ -679,8 +679,8 @@ header() { echo -e "\n${YELLOW}== $1${NC}"; }
 # O /bin/bash do macOS e 3.2: arrays associativos fariam o ralph abortar antes
 # de iniciar Codex ou Claude. Esta guarda tambem protege os CI Linux mais novos.
 if case_enabled bash32-compat; then
-  header "0. ralph e ralph-watch permanecem compativeis com Bash 3.2"
-  for f in "$RALPH" "$ROOT/scripts/ralph-watch.sh"; do
+  header "0. scripts que rodam na maquina do usuario permanecem compativeis com Bash 3.2"
+  for f in "$RALPH" "$ROOT/scripts/ralph-watch.sh" "$ROOT/scripts/sail-guard.sh" "$ROOT"/scripts/check-*.sh; do
     assert_not_contains "$f" "declare -A" "$(basename "$f"): sem arrays associativos globais"
     assert_not_contains "$f" "local -A" "$(basename "$f"): sem arrays associativos locais"
     assert_not_contains "$f" "mapfile" "$(basename "$f"): sem mapfile"
@@ -2151,11 +2151,55 @@ if case_enabled sec-shims; then
     am_add M L x " "; am_add M L y " "
     printf "%s|%s|%s|%s|%s|" "$(am_get M "app/x y.php")" "$(am_get M G01)" "$(am_get M a_b)" "$(am_get M nope d)" "$(am_get M L)"
     printf "%s|" "$(am_count M)"; am_keys M; printf "%s|" "${AM_KEYS[0]}"
-    am_clear M; printf "%s|" "$(am_count M)"; am_has M G01 && printf "has|" || printf "gone|"
+    am_clear M; printf "%s|%s|" "$(am_count M)" "$(am_count NUNCA)"; am_has M G01 && printf "has|" || printf "gone|"
     rc=0; timeout 1 sleep 5 || rc=$?; printf "%s|" "$rc"
     rc=0; timeout 5 sh -c "exit 3" || rc=$?; printf "%s" "$rc"
   ' _ "$RALPH" 2>&1)
-  assert_eq "1|w|2|d|x y|4|app/x y.php|0|gone|124|3" "$out" "am_* e timeout minimo"
+  assert_eq "1|w|2|d|x y|4|app/x y.php|0|0|gone|124|3" "$out" "am_* e timeout minimo"
+
+  out=$(RALPH_NO_TIMEOUT_BIN=1 RALPH_LIB_ONLY=1 bash -c '
+    source "$1"
+    rc=0; t0=$SECONDS; x=$(timeout 1 sh -c "sh -c \"sleep 20 & wait\" & wait") || rc=$?
+    if [ $((SECONDS - t0)) -lt 10 ]; then printf "%s|" "$rc"; else printf "preso|"; fi
+    echo x | timeout 3 cat
+  ' _ "$RALPH" 2>&1)
+  assert_eq "124|x" "$out" "timeout minimo: neto vivo nao segura o \$(...), stdin chega ao comando"
+
+  # TERM no ralph no meio do comando: nem comando, nem neto, nem vigia sobram.
+  mark="ralph-vigia-$$"
+  RALPH_NO_TIMEOUT_BIN=1 RALPH_LIB_ONLY=1 bash -c '
+    f="$1"; m="$2"; set --; source "$f"; trap on_exit EXIT INT TERM
+    timeout 60 sh -c "sh -c \"sleep 60; : $m\" & wait; : $m"
+  ' _ "$RALPH" "$mark" > /dev/null 2>&1 &
+  pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    n=$(pgrep -f "$mark" | wc -l); [ "$n" -ge 4 ] && break; sleep 1
+  done
+  [ "$n" -ge 4 ] && ok "ralph, comando, neto e vigia no ar" || bad "ralph, comando, neto e vigia no ar (so $n processos)"
+  kill -TERM "$pid"; wait "$pid" 2> /dev/null
+  for _ in 1 2 3 4 5; do pgrep -f "$mark" > /dev/null || break; sleep 1; done
+  pgrep -f "$mark" > /dev/null && bad "TERM no ralph nao deixa orfao" || ok "TERM no ralph nao deixa orfao"
+  pkill -f "$mark" 2> /dev/null
+fi
+
+if case_enabled state-tasks; then
+  header "S39. run.tsv: cada task na linha da sua fase, sem subshell por task"
+  d="$TMP/state-tasks"; mkdir -p "$d/.phases/state"
+  out=$(cd "$d" && RALPH_LIB_ONLY=1 bash -c '
+    f="$1"; set --; source "$f"
+    printf "# stamp: x\nphase-01.md|1|Um\nphase-02.md|2|Vazia\nphase-03.md|3|Tres\n" > "$MANIFEST"
+    printf -- "- [ ] A\n- [ ] B\n" > "$PHASES_DIR/phase-01.md"
+    : > "$PHASES_DIR/phase-02.md"
+    printf -- "- [ ] C\n" > "$PHASES_DIR/phase-03.md"
+    state_init
+    task_status_set 1 2 done; task_status_set 3 1 blocked
+    for i in 0 01 2 x ""; do task_status_set 3 "$i" ERRO || printf "n"; done
+    task_status_set 2 1 ERRO || printf "n"
+    state_flush
+    grep "^TASK" "$RUN_STATE" | cut -f2- | tr "\t\n" ":|"
+    declare -f state_flush | grep -q "\$([^(]" && printf subshell || printf direto
+  ' _ "$RALPH" 2>&1)
+  assert_eq "nnnnnn1:1:pending:A|1:2:done:B|3:1:blocked:C|direto" "$out" "run.tsv com fase sem task no meio"
 fi
 
 if case_enabled sec-engine; then
