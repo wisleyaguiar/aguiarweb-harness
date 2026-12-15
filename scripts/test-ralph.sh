@@ -1524,7 +1524,7 @@ if case_enabled sec-ckey; then
     if ! command -v "$awkbin" > /dev/null 2>&1; then ok "$awkbin ausente — pulado"; continue; fi
     mkdir -p "$dir/bin-$awkbin"
     ln -sf "$(command -v "$awkbin")" "$dir/bin-$awkbin/awk"
-    out=$(cd "$dir" && PATH="$dir/bin-$awkbin:$PATH" ralph_lib 'sec_index_surface SURFACE.md; printf "%s %s %s|%s|%s %s\n" "${SX_CK[1:G01]}" "${SX_CK[2:E001]}" "${SX_CK[3:F01]}" "${SX_IDS[3]} ${SX_IDS[5]:-}" "${SX_CK[4:G02]}" "${SX_CK[4:G03]}"')
+    out=$(cd "$dir" && PATH="$dir/bin-$awkbin:$PATH" ralph_lib 'sec_index_surface SURFACE.md; printf "%s %s %s|%s|%s %s\n" "$(am_get SX_CK 1:G01)" "$(am_get SX_CK 2:E001)" "$(am_get SX_CK 3:F01)" "$(am_get SX_IDS 3) $(am_get SX_IDS 5)" "$(am_get SX_CK 4:G02)" "$(am_get SX_CK 4:G03)"')
     assert_eq "c89513cb801eb5b9 a69450bda8777a40 5c322652b2c3844d|F01 |$(ckey_of 'G|guard `web` (session, provider Eloquent `users`)#2') $(ckey_of 'G|guard `web` (session, provider Eloquent `users`)#3')" \
       "$out" "SURFACE -> ckey com espacos normalizados e #k nas repeticoes ($awkbin)"
     # Read do stream-json: \uXXXX (inclusive par substituto), \/ e \\ decodificados;
