@@ -197,6 +197,6 @@ Skip checks for `skipped (not owned)` / `disabled` artifacts. `unchanged` docs a
 
 ## Output (summary only — never inline file content)
 
-- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each section kept outside the spec.
+- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each heading renamed (old → new); each section kept outside the spec.
 - For each `skipped (N/A)`: the one-paragraph evidence-of-absence written into the file.
 - Self-checks: pass/fail; Red → Green transitions for initial failures.

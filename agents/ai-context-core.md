@@ -178,6 +178,6 @@ Skip checks for artifacts with status `skipped (not owned)` or `disabled`.
 ## Output (summary only — never inline file content)
 
 - Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (not owned)` / `disabled`).
-- AGENTS.md `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each section kept outside the template.
+- AGENTS.md `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each heading renamed (old → new); each section kept outside the template.
 - Seeded rules: count + one-line origin (`copilot-instructions`, `pre-existing CLAUDE.md`, `pre-existing GEMINI.md`) when seeding happened.
 - Self-checks: pass/fail list; for any initial failure, the Red → Green transition.

@@ -39,7 +39,7 @@ Inspect in this order, shallow-first. Prefer manifests and config over reading s
 12. **Env var names** — from `.env.example`/`.env.dist` only.
 13. **README excerpt** — first 60 lines of `README.md` if present.
 14. **Legacy guidance seeds** — full content of `.github/copilot-instructions.md` if present; full content of any NON-owned `CLAUDE.md`/`GEMINI.md`/`AGENTS.md` (see ownership probe). These seed the generated tree so hand-written rules are not lost.
-15. **Docs language** — the natural language of the prose in the existing `AGENTS.md` and `docs/agents/*.md` (ignore headings, code, command tables, and literal markers). When they disagree, the language of most `docs/agents/*.md` files wins; `AGENTS.md` decides only when no doc exists. None → the prose of `README.md`; none → `en`. Report a BCP 47 tag (`pt-BR`, `en`) and the file it came from.
+15. **Docs language** — the natural language of the prose in the existing `AGENTS.md` and `docs/agents/*.md` (ignore headings, code, command tables, and literal markers). When they disagree, the language of most `docs/agents/*.md` files wins; `AGENTS.md` decides a tie or when no doc exists. Name the deciding files in `source`. None → the prose of `README.md`; none → `en`. Report a BCP 47 tag (`pt-BR`, `en`) and the file it came from.
 
 ## Ownership probe
 
