@@ -84,7 +84,7 @@ The root `plugin.json` and `hooks.json` are the Antigravity manifest and hooks; 
 Requires OpenCode 2.x. Install a release tag from the Git repository:
 
 ```bash
-opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.14.0'
+opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.15.0'
 ```
 
 The root `package.json` and `opencode/index.ts` are the OpenCode package. It registers one slash command per workflow, with the names of the Codex column below and a slash: `/bc-harness-plan`. It also runs `sail-guard` before every shell command.

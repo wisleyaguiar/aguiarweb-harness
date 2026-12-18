@@ -82,7 +82,7 @@ O `plugin.json` e o `hooks.json` da raiz são o manifest e os hooks do Antigravi
 Requer OpenCode 2.x. Instale uma tag de release do repositório Git:
 
 ```bash
-opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.14.0'
+opencode plugin add 'github:wisleyaguiar/aguiarweb-harness#bc-harness--v0.15.0'
 ```
 
 O `package.json` e o `opencode/index.ts` da raiz são o pacote do OpenCode. Ele registra um comando de barra por workflow, com os nomes da coluna Codex abaixo e uma barra: `/bc-harness-plan`. Também roda o `sail-guard` antes de cada comando de shell.
