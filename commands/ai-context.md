@@ -92,7 +92,7 @@ snap=$(mktemp -d "${TMPDIR:-/tmp}/ai-context.XXXXXX") && echo "$snap"
 [ -f "<target>/<path>" ] && mkdir -p "<snap>/$(dirname "<path>")" && cp "<target>/<path>" "<snap>/<path>"
 ```
 
-Each Bash call is a new shell: reuse the printed path as `<snap>` in §5 and §6.
+Each Bash call is a new shell: reuse the printed path as `<snap>` in §5 and §6. Write `<target>`, `<snap>`, and `<path>` into the commands as literal paths; never as a shell variable named `path` (zsh ties it to `PATH`, and the checks then fail silently).
 
 Then spawn both writer agents **in the same message** so they run concurrently — they write disjoint files and both consume the digest read-only:
 
