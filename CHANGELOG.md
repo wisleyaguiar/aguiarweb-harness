@@ -4,6 +4,8 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-18
+
 ### Added
 
 - `/ai-context` loss guard. Before the writers run, the router copies the files they may change to a temp dir outside the repo (never git). After they run, it counts the lines each file lost (a same-length rewrite counts too) and the `##` sections that disappeared; above 20%, or for any lost section, it asks you to keep the new file or restore the copy (status `restored`).
