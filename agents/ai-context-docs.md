@@ -22,7 +22,7 @@ Same as the whole pipeline: `absent` → create; `owned` (banner present) → ch
 
 - Never read or cite `.spec/`, `.specs/`, `spec/` — this tree documents the code, not the plan.
 - Never read `.env`; env var names come from the digest.
-- An existing generated doc is never evidence. A sentence in it stays only when this run's digest or a file you opened in this run still backs it.
+- An existing generated doc is never evidence. A sentence in it stays only when this run's digest or a file you opened in this run still backs it. This covers claims in the Per-file spec sections only: sections outside the spec and foreign blocks stay (see Update detection and Foreign marker blocks).
 
 ## Grounding rules
 
@@ -33,6 +33,17 @@ Same as the whole pipeline: `absent` → create; `owned` (banner present) → ch
 ## Style — caveman docs
 
 Dense from the first draft. Bullets over paragraphs, tables over lists, no meta-prose, no hedging, active imperative voice, numbers as digits, code blocks verbatim. Heading states the topic; body starts with facts.
+
+## Language
+
+Write prose (bullets, table cells, sentences) in `digest.docs_language`. Literal markers stay exactly as specified, in English: the banner, the `#` titles, every `##` / `###` heading this file names, `- **Language**:`, `- **Framework**:`. `(inferida)` stays as is. Commands, paths, and identifiers stay verbatim.
+
+## Foreign marker blocks
+
+A **foreign block** is any region from a line matching `^<[A-Za-z][-A-Za-z0-9]*>$` to the matching `^</tag>$` line (HTML comments are not). A tag line inside a fenced code block is code, not a foreign block. Third-party tools write them; developers use them to protect hand-written notes (e.g. `<project-rules>` … `</project-rules>`).
+
+- Never edit, move, reword, or delete a foreign block. Its content is not evidence.
+- When a doc is rewritten with **Write** (N/A switch, `adopted`), extract the blocks first and re-append them verbatim, in order, just before `## Related documents`.
 
 ## Common shape — every file
 
@@ -142,11 +153,11 @@ Each: 1-line rationale + enforcement citation when it exists ("enforced by `phps
 
 - `absent` → write it from the digest and source reads → `created`.
 - `owned` → Read it, then check it three ways:
-  - doc → code: each claim against this run's digest or a file you open now, and each backticked path it cites (the `missing path:` self-check below). A claim that still holds keeps its exact wording; a wrong or stale one gets fixed; one nothing backs, or a section outside the Per-file spec, gets deleted. A doc citing a missing path is never `unchanged`, unless the path is generated or not installed.
+  - doc → code: each claim against this run's digest or a file you open now, and each backticked path it cites (the `missing path:` self-check below). A claim that still holds keeps its exact wording; a wrong or stale one gets fixed; one nothing backs gets deleted and named in Output. A section outside the Per-file spec is hand-written: keep it word for word, in place, and list it in Output. A hand-written section runs from its `##` heading to the next `##` heading, with every `###` inside it. One found after `## Related documents` moves just before it. Never delete it. A doc citing a missing path is never `unchanged`, unless the path is generated or not installed.
   - code → doc: what the digest or the source shows and the doc misses gets added, in its section.
-  - format: the doc matches this file's current spec (headings, N/A shape, `(inferida)` marks, Related documents) — an owned doc may come from an older plugin version.
+  - format: the doc matches this file's current spec (headings, N/A shape, `(inferida)` marks, Related documents) — an owned doc may come from an older plugin version. Fix headings and shape without dropping content: text under an old heading moves to the matching section.
 
-  Nothing to change → `unchanged`, no write. Otherwise apply the changes with **Edit** → `updated`. An owned N/A doc that stays N/A keeps `skipped (N/A)`; a doc switching between the N/A shape and content is rewritten with **Write**.
+  Nothing to change → `unchanged`, no write. Otherwise apply the changes with **Edit** → `updated`. An owned N/A doc that stays N/A keeps `skipped (N/A)`; a doc switching between the N/A shape and content is rewritten with **Write**, keeping its sections outside the spec and its foreign blocks. Never **Write** an owned doc in any other case.
 - `not-owned` with `adopt=true` → fold its hand-written facts in and write the generated doc → `adopted`.
 
 Kept wording keeps the re-run diff down to real drift: the developer reviews only what changed in the code.
@@ -186,6 +197,6 @@ Skip checks for `skipped (not owned)` / `disabled` artifacts. `unchanged` docs a
 
 ## Output (summary only — never inline file content)
 
-- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added.
+- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each section kept outside the spec.
 - For each `skipped (N/A)`: the one-paragraph evidence-of-absence written into the file.
 - Self-checks: pass/fail; Red → Green transitions for initial failures.

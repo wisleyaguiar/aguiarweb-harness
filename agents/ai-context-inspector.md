@@ -19,7 +19,7 @@ Never read, glob, grep, or cite content under:
 - `.git/`, `node_modules/`, `vendor/`, `dist/`, `build/`, `coverage/`, `.idea/`, `.vscode/`
 - `.env` and any file that may contain secrets — read `.env.example` / `.env.dist` only, and only variable NAMES
 
-Existing `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `docs/agents/*.md` are read ONLY for the ownership probe and legacy-seed excerpt below — never as a source of facts about the code.
+Existing `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `docs/agents/*.md` are read ONLY for the ownership probe, the docs language, and the legacy-seed excerpt below — never as a source of facts about the code.
 
 ## What to collect
 
@@ -39,6 +39,7 @@ Inspect in this order, shallow-first. Prefer manifests and config over reading s
 12. **Env var names** — from `.env.example`/`.env.dist` only.
 13. **README excerpt** — first 60 lines of `README.md` if present.
 14. **Legacy guidance seeds** — full content of `.github/copilot-instructions.md` if present; full content of any NON-owned `CLAUDE.md`/`GEMINI.md`/`AGENTS.md` (see ownership probe). These seed the generated tree so hand-written rules are not lost.
+15. **Docs language** — the natural language of the prose in the existing `AGENTS.md` and `docs/agents/*.md` (ignore headings, code, command tables, and literal markers); none → the prose of `README.md`; none → `en`. Report a BCP 47 tag (`pt-BR`, `en`) and the file it came from.
 
 ## Ownership probe
 
@@ -79,6 +80,7 @@ domain_signals: [{path, responsibility_guess}]
 env_vars: [<names only>]
 readme_excerpt: |
   <first 60 lines | absent>
+docs_language: <BCP 47 tag> (source: <path> | default)
 legacy_seeds:
   copilot_instructions: <content | absent>
   claude_md: <content | absent | owned>
