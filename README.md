@@ -196,10 +196,12 @@ Generates or refreshes 11 artifacts from the **implemented code** (never reads `
 
 Core rules:
 
-- **Idempotent** — safe upsert; re-running updates only what drifted. In `docs/agents/`, a re-run checks each fact against the code, keeps the wording of what still holds, and edits only the rest, so the diff shows real changes.
+- **Idempotent** — safe upsert; re-running updates only what drifted. In `AGENTS.md` and `docs/agents/`, a re-run checks each fact against the code, keeps the wording of what still holds, and edits only the rest, so the diff shows real changes. A section outside the template is kept and listed; a claim nothing backs is deleted and named in the summary. A rule for agents in `AGENTS.md` sections 2–4 stays unless the code contradicts it.
+- **Loss guard** — before writing, it copies the files to a temp dir outside the repo. A file that lost more than 20% of its lines (a same-length rewrite counts) makes it ask you: keep the new file or restore the copy.
+- **Keeps your language** — prose follows the language of the existing docs (else the README); headings and markers stay in English.
 - **Documents reality (AS IS)** — code, manifests, CI, and configs are the only sources; never invents, never prescribes. A business rule deduced from a pattern, not stated in the code, gets `(inferida)` in `domain_rules.md`; `/plan` confirms it in the code or asks you before it becomes a requirement.
 - **Ownership contract** — every generated file carries a banner on line 3. A file without the banner (hand-written) is never clobbered; `--adopt` folds its concrete rules into the generated tree and takes ownership.
-- **Preserves third-party blocks** — `<tag>...</tag>` regions (e.g. Laravel Boost) are re-appended verbatim on regeneration.
+- **Preserves `<tag>` blocks** — `<tag>...</tag>` regions on their own lines stay untouched, in place (`CLAUDE.md` and `GEMINI.md`: after the redirect). Third-party tools write them (e.g. Laravel Boost). To protect your own rules in a generated file, wrap them in any tag pair, e.g. `<project-rules>` … `</project-rules>`; this is the sure way past the banner's "Manual edits are overwritten".
 - `+id` / `-id` filters generate only a subset (e.g. `/ai-context +AGENTS +architecture`).
 
 ### `/retro` — ralph run retrospective

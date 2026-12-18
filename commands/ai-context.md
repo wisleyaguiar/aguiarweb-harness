@@ -59,7 +59,7 @@ Every generated file carries this banner on line 3:
 | On-disk state | Default | With `--adopt` |
 |---|---|---|
 | absent | create | create |
-| banner present (`owned`) | update only what drifted (see each writer's Update detection) | same |
+| banner present (`owned`) | update only what drifted: writers edit in place, keep sections outside the template and `<tag>` blocks (see each writer's Update detection) | same |
 | exists without banner (`not-owned`) | skip + warn — never clobber hand-written files | fold its concrete rules into the generated tree, then overwrite (`adopted`) |
 
 ## Flow
@@ -78,13 +78,23 @@ Fails → abort with `Target <path> is not a git repository — aborting.` Write
 
 ### 3 — Inspect (delegate to `ai-context-inspector`)
 
-Spawn the `ai-context-inspector` agent (plugin-namespaced, e.g. `bc-harness:ai-context-inspector`) with the target path. It returns the structured digest: stack, verbatim commands, layout, dependency list, API/async/persistence signals, domain signals, legacy seeds, and the ownership classification of all 11 canonical paths.
+Spawn the `ai-context-inspector` agent (plugin-namespaced, e.g. `bc-harness:ai-context-inspector`) with the target path. It returns the structured digest: stack, verbatim commands, layout, dependency list, API/async/persistence signals, domain signals, legacy seeds, the docs language, and the ownership classification of all 11 canonical paths.
 
 Hold the digest for step 4. Do not re-inspect the repo yourself.
 
 ### 4 — Write (delegate to `ai-context-core` + `ai-context-docs`, in parallel)
 
-Spawn both writer agents **in the same message** so they run concurrently — they write disjoint files and both consume the digest read-only:
+First, snapshot what the writers may change — a copy outside the target, never git:
+
+```bash
+snap=$(mktemp -d "${TMPDIR:-/tmp}/ai-context.XXXXXX") && echo "$snap"
+# per <path> of include_files that exists on disk:
+[ -f "<target>/<path>" ] && mkdir -p "<snap>/$(dirname "<path>")" && cp "<target>/<path>" "<snap>/<path>"
+```
+
+Each Bash call is a new shell: reuse the printed path as `<snap>` in §5 and §6.
+
+Then spawn both writer agents **in the same message** so they run concurrently — they write disjoint files and both consume the digest read-only:
 
 - `ai-context-core` — inputs: `target`, full digest, `include_files ∩ {AGENTS, CLAUDE, GEMINI}`, `adopt`. Writes `AGENTS.md` + `CLAUDE.md` + `GEMINI.md`.
 - `ai-context-docs` — inputs: `target`, full digest, `include_files ∩ {8 doc ids}`, `adopt`. Writes `docs/agents/*.md`.
@@ -93,7 +103,7 @@ If a writer's entire slice of `include_files` is empty, skip spawning it.
 
 Inject the digest verbatim into each agent prompt — writers must not re-explore the repo for facts the digest already carries.
 
-**If a writer fails mid-run**: stop, report which artifacts were touched and the failure message. Never synthesize artifact content from the agent's output text — the only recovery is re-invoking the agent.
+**If a writer fails mid-run**: stop, report which artifacts were touched, the failure message, and `<snap>` (the pre-run copy to restore from). Never synthesize artifact content from the agent's output text — the only recovery is re-invoking the agent.
 
 ### 5 — Verify artifacts on disk
 
@@ -113,9 +123,16 @@ grep -Fq '## AS IS — Current state' <path>          # docs/agents/* only
 # warn only: backticked paths (with a '/' and a file extension) cited in <path> that do not exist in <target>
 grep -oE '`[^` ]+/[^` ]+\.[A-Za-z0-9]+`' <path> | tr -d '`' | grep -vE '^[/~]|[*<>{}$]|://' | sort -u \
   | while IFS= read -r p; do [ -e "<target>/$p" ] || echo "missing path: <path>: $p"; done
+# warn only: a tag line opened and never closed (strip_foreign would skip the rest of the file)
+awk '/^<[A-Za-z][-A-Za-z0-9]*>$/{t=$0; n=NR} /^<\/[A-Za-z][-A-Za-z0-9]*>$/{t=""} END{if(t!="") print "unclosed block: " FILENAME ": " t " (line " n ")"}' <path>
+# loss guard, per <path> with a snapshot copy: counts removed lines, so a same-length rewrite is caught too
+old=$(wc -l < "<snap>/<path>"); gone=$(diff "<snap>/<path>" "<target>/<path>" | grep -c '^<')
+[ $((gone * 100)) -le $((old * 20)) ] || echo "loss: <path>: $gone of $((old)) lines removed"
 ```
 
-Any check fails → abort with a message naming the offending paths. Do not fix content yourself; report. The one exception is `missing path:` lines: they are warnings, never abort; list them after the §6 table.
+Any check fails → abort with a message naming the offending paths, plus any `loss:` lines and `<snap>`, so the developer can restore. Do not fix content yourself; report. `missing path:` and `unclosed block:` lines are warnings, never abort; list them after the §6 table.
+
+`loss:` lines never abort either. For each, before §6, ask the developer (AskUserQuestion; without it, ask in chat and stop until they answer): keep the new file, or restore the pre-run copy. Give the removed-line count and what the writer reported for that file (deleted claims, N/A switch). Restore → `cp "<snap>/<path>" "<target>/<path>"`, status `restored`. Putting back the developer's own pre-run bytes is the only content change the router makes.
 
 ### 6 — Summary
 
@@ -123,10 +140,12 @@ Emit one table:
 
 | Artifact | Status |
 |---|---|
-| `<path>` | `created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled` |
+| `<path>` | `created` / `updated` / `unchanged` / `adopted` / `restored` / `skipped (N/A)` / `skipped (not owned)` / `disabled` |
 
 After the table:
 - Seeded legacy guidance, when any (origin + destination section).
+- Claims the writers deleted and sections they kept outside the template, from their reports, one line each — a hand-written rule deleted here belongs in a `<tag>` block (see Rules).
+- `loss:` decisions, when any, and the `<snap>` path: the pre-run copy, until the OS clears its temp dir.
 - `missing path:` warnings from §5, when any — a cited file the repo does not have (a typo, code not written yet, or a dependency not installed).
 - `skipped (not owned)` entries → 1 line: re-run with `--adopt` to take ownership.
 - All unchanged → `No changes — tree already in sync.`
@@ -137,7 +156,9 @@ After the table:
 - **Reality only** — `.spec/`, `.specs/`, `spec/` are never read or cited by any step of this pipeline.
 - **Never invent** — applies transitively; agents cite evidence or emit the N/A shape.
 - **Never clobber hand-written files** without `--adopt`.
-- **Preserve foreign marker blocks** — third-party `<tag>...</tag>` regions (e.g. `<laravel-boost-guidelines>`) in owned files are re-appended verbatim on regeneration, never reworded, never seeded; size checks ignore them.
+- **Preserve foreign marker blocks** — `<tag>...</tag>` regions on their own lines in owned files stay in place (CLAUDE.md and GEMINI.md: re-appended after the redirect), never reworded, never seeded; size checks ignore them. Third-party tools write them (e.g. `<laravel-boost-guidelines>`); developers use any tag pair (e.g. `<project-rules>`) to protect hand-written rules — the sure way past the banner's "Manual edits are overwritten".
+- **Never drop a section** — a section outside the template is kept and listed; only a claim nothing backs is deleted, and each one is named in the summary. A rule for agents in `AGENTS.md` sections 2–4 needs no proof: it stays unless the code contradicts it.
+- **Keep the language** — prose follows `digest.docs_language`; literal headings and markers stay in English.
 - **No git writes** — never stage, commit, or reset; the developer commits manually.
 - **No secrets** — `.env` is never read; env var names come from `.env.example` only.
 - **Handoff budget** — agents return summaries, never inline file content; open files with Read if you need to see them.

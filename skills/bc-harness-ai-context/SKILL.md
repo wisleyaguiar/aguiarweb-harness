@@ -18,4 +18,4 @@ user-invocable: false
 6. Delegate the inspector to an isolated subagent when supported. After receiving its digest, delegate both writers concurrently because their file sets are disjoint. If subagents are unavailable, execute the roles sequentially in the main thread.
 7. Keep verification and reporting in the router.
 
-Use the host's equivalent tools (Codex, Antigravity) for Claude tool names. Preserve the command's exclusion of planning artifacts and secrets.
+Use the host's equivalent tools (Codex, Antigravity) for Claude tool names. Preserve the command's exclusion of planning artifacts and secrets. If required user input cannot be collected with a dedicated input tool, ask in chat and stop until the user answers.
