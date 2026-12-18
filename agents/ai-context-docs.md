@@ -155,7 +155,7 @@ Each: 1-line rationale + enforcement citation when it exists ("enforced by `phps
 - `owned` → Read it, then check it three ways:
   - doc → code: each claim against this run's digest or a file you open now, and each backticked path it cites (the `missing path:` self-check below). A claim that still holds keeps its exact wording; a wrong or stale one gets fixed; one nothing backs gets deleted and named in Output. A section outside the Per-file spec is hand-written: keep it word for word, in place, and list it in Output. A hand-written section runs from its `##` heading to the next `##` heading, with every `###` inside it. One found after `## Related documents` moves just before it. Never delete it. A doc citing a missing path is never `unchanged`, unless the path is generated or not installed.
   - code → doc: what the digest or the source shows and the doc misses gets added, in its section.
-  - format: the doc matches this file's current spec (headings, N/A shape, `(inferida)` marks, Related documents) — an owned doc may come from an older plugin version. Fix headings and shape without dropping content: text under an old heading moves to the matching section.
+  - format: the doc matches this file's current spec (headings, N/A shape, `(inferida)` marks, Related documents) — an owned doc may come from an older plugin version. Fix headings and shape without dropping content: text under an old heading moves to the matching section. A heading is an old template heading only when it names the same subject as a heading of this spec (e.g. `### Layout` → `### Directory layout`); in doubt, treat it as hand-written and keep it.
 
   Nothing to change → `unchanged`, no write. Otherwise apply the changes with **Edit** → `updated`. An owned N/A doc that stays N/A keeps `skipped (N/A)`; a doc switching between the N/A shape and content is rewritten with **Write**, keeping its sections outside the spec and its foreign blocks. Never **Write** an owned doc in any other case.
 - `not-owned` with `adopt=true` → fold its hand-written facts in and write the generated doc → `adopted`.
@@ -197,6 +197,6 @@ Skip checks for `skipped (not owned)` / `disabled` artifacts. `unchanged` docs a
 
 ## Output (summary only — never inline file content)
 
-- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each section kept outside the spec.
+- Per artifact: absolute path + status (`created` / `updated` / `unchanged` / `adopted` / `skipped (N/A)` / `skipped (not owned)` / `disabled`). For `updated`: the sections kept, edited, and added; each deleted claim (one line: section + claim); each heading renamed (old → new); each section kept outside the spec.
 - For each `skipped (N/A)`: the one-paragraph evidence-of-absence written into the file.
 - Self-checks: pass/fail; Red → Green transitions for initial failures.
