@@ -128,11 +128,13 @@ awk '/^<[A-Za-z][-A-Za-z0-9]*>$/{t=$0; n=NR} /^<\/[A-Za-z][-A-Za-z0-9]*>$/{t=""}
 # loss guard, per <path> with a snapshot copy: counts removed lines, so a same-length rewrite is caught too
 old=$(wc -l < "<snap>/<path>"); gone=$(diff "<snap>/<path>" "<target>/<path>" | grep -c '^<')
 [ $((gone * 100)) -le $((old * 20)) ] || echo "loss: <path>: $gone of $((old)) lines removed"
+# loss guard, any size, per <path> with a snapshot copy: a `## ` heading of the copy that is gone from the new file
+grep '^## ' "<snap>/<path>" | while IFS= read -r h; do grep -Fxq "$h" "<target>/<path>" || echo "loss: <path>: section gone: $h"; done
 ```
 
 Any check fails → abort with a message naming the offending paths, plus any `loss:` lines and `<snap>`, so the developer can restore. Do not fix content yourself; report. `missing path:` and `unclosed block:` lines are warnings, never abort; list them after the §6 table.
 
-`loss:` lines never abort either. For each, before §6, ask the developer (AskUserQuestion; without it, ask in chat and stop until they answer): keep the new file, or restore the pre-run copy. Give the removed-line count and what the writer reported for that file (deleted claims, N/A switch). Restore → `cp "<snap>/<path>" "<target>/<path>"`, status `restored`. Putting back the developer's own pre-run bytes is the only content change the router makes.
+`loss:` lines never abort either. Before §6, ask the developer once per file that has any (AskUserQuestion; without it, ask in chat and stop until they answer): keep the new file, or restore the pre-run copy. List all its `loss:` lines and what the writer reported for that file (deleted claims, renamed headings, N/A switch) — a section gone may only have been renamed. Restore → `cp "<snap>/<path>" "<target>/<path>"`, status `restored`. Putting back the developer's own pre-run bytes is the only content change the router makes.
 
 ### 6 — Summary
 

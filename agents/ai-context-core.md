@@ -126,7 +126,7 @@ The `@AGENTS.md` line is the Gemini CLI import syntax (Antigravity also loads AG
 - `owned` → Read it, then check it three ways:
   - doc → code: each claim in the 6 canonical sections against the digest or a file you open now. A claim that still holds keeps its exact wording; a wrong or stale one gets fixed; one nothing backs gets deleted and named in Output. Exception: a rule for agents in sections 2, 3, and 4 keeps its exact wording unless the digest or a file contradicts it; then fix or delete it and name it in Output.
   - code → doc: what the digest shows and the file misses gets added, in its section.
-  - format: the 6 literal titles, `## Sections`, the section 6 table, and `_End of AGENTS.md_` match this spec — an owned file may come from an older plugin version. Fix headings and shape without dropping content: text under an old heading moves to the matching section.
+  - format: the 6 literal titles, `## Sections`, the section 6 table, and `_End of AGENTS.md_` match this spec — an owned file may come from an older plugin version. Fix headings and shape without dropping content: text under an old heading moves to the matching section. A heading is an old template heading only when it names the same subject as a heading of this spec; in doubt, treat it as hand-written and keep it.
 
   A `##` section other than `## Sections` and the 6 canonical ones is hand-written: keep it word for word, in place, and list it in Output. Never delete it. A hand-written section runs from its `##` heading to the next `##` heading, with every `###` inside it. One found after `_End of AGENTS.md_`, outside a foreign block, moves just before that line.
 

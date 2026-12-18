@@ -195,7 +195,7 @@ Gera ou atualiza 11 artefatos a partir do **código implementado** (nunca lê `.
 Regras centrais:
 
 - **Idempotente** — upsert seguro; re-rodar atualiza só o que sofreu drift. No `AGENTS.md` e em `docs/agents/`, o re-run confere cada fato contra o código, mantém o texto do que ainda vale e edita só o resto, para o diff mostrar só mudanças reais. Uma seção fora do molde é mantida e listada; uma afirmação sem prova é apagada e citada no resumo. Uma regra para agentes nas seções 2–4 do `AGENTS.md` fica, a menos que o código a contradiga.
-- **Trava de perda** — antes de gravar, copia os arquivos para uma pasta temporária fora do repo. Se um arquivo perder mais de 20% das linhas (reescrita do mesmo tamanho também conta), pergunta: manter o novo ou restaurar a cópia.
+- **Trava de perda** — antes de gravar, copia os arquivos para uma pasta temporária fora do repo. Se um arquivo perder mais de 20% das linhas (reescrita do mesmo tamanho também conta) ou uma seção `##`, pergunta: manter o novo ou restaurar a cópia.
 - **Mantém o seu idioma** — o texto segue o idioma dos docs atuais (senão, o do README); títulos e marcadores ficam em inglês.
 - **Documenta a realidade (AS IS)** — código, manifests, CI e configs são as únicas fontes; nunca inventa, nunca prescreve. Uma regra de negócio deduzida de um padrão, e não escrita no código, ganha `(inferida)` no `domain_rules.md`; o `/plan` confirma no código ou pergunta a você antes de virar requisito.
 - **Contrato de ownership** — todo arquivo gerado carrega banner na linha 3. Arquivo sem banner (escrito à mão) nunca é sobrescrito; `--adopt` incorpora as regras concretas dele à árvore gerada e assume a posse.
