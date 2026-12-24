@@ -4,6 +4,14 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `ralph.sh` in an [Orca](https://github.com/stablyai/orca) terminal: the current phase goes to the pane title and the workspace comment, and a failed phase or the end of the run marks the workspace unread. It overwrites the workspace comment; `RALPH_ORCA=0` turns it off. Outside Orca nothing changes.
+
+### Fixed
+
+- `RALPH_PHASE_TOTAL` no longer carries leading spaces on macOS (BSD `wc`).
+
 ## [0.15.0] - 2026-12-18
 
 ### Added

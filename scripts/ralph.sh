@@ -148,6 +148,10 @@
 #   RALPH_CODE_MODE          so claude. 1: a sessao de implementacao roda em
 #                            Code Mode (experimental; testado no Claude
 #                            Code 2.1.334). Default: 0
+#   RALPH_ORCA               dentro de um terminal do Orca (stablyai/orca), o
+#                            progresso vai para o titulo do painel e para o
+#                            comentario do workspace (que e sobrescrito).
+#                            0: desliga. Default: 1
 #   RALPH_MAX_CYCLES         ciclos de correcao por fase (default: 3)
 #   RALPH_MAX_LIMIT_WAITS    esperas consecutivas por limite, por fase (default: 20)
 #   RALPH_LIMIT_WAIT_DEFAULT fallback de espera em segundos (default: 1800)
@@ -1288,6 +1292,23 @@ phase_task_files() {
   ' "$PHASES_DIR/$phase_file" 2>/dev/null || true
 }
 
+# orca_note <texto> [unread|end]
+# Dentro de um terminal do Orca, espelha o progresso no titulo do painel e no
+# comentario do workspace. "unread" acende o ponto de nao lido; "end" tambem
+# devolve o titulo ao automatico. Fora do Orca, ou com RALPH_ORCA=0, nao faz nada.
+orca_note() {
+  [ "${RALPH_ORCA:-1}" != "0" ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] || return 0
+  command -v orca >/dev/null 2>&1 || return 0
+  local title="ralph · $1"
+  [ "${2:-}" = "end" ] && title=""
+  # Orca fechado ou workspace desconhecido: o run segue igual.
+  {
+    orca terminal set-pane-title --terminal "$ORCA_TERMINAL_HANDLE" --title "$title"
+    orca worktree set --worktree current --comment "ralph · $1" ${2:+--unread}
+  } >/dev/null 2>&1 </dev/null || true
+  return 0
+}
+
 state_flush() {
   local tmp="$RUN_STATE.$$"
   {
@@ -1404,12 +1425,17 @@ state_phase_begin() {
   done
   : > "$LIVE_STATE"
   state_flush
+  local again=""
+  [ "$cycle" -gt 1 ] 2>/dev/null && again=" (ciclo $cycle)"
+  # Mesma conta do log da fase: posicao no run / total, depois o numero da fase.
+  orca_note "[${PHASE_SEQ:-?}/${RALPH_PHASE_TOTAL:-?}] fase $num$again · ${PH_TITLE[$num]:-}"
 }
 
 state_phase_end() {
   local num="$1" status="$2"
   PH_STATUS[$num]="$status"
   meta_set activity ""
+  case "$status" in failed|blocked) orca_note "fase $num: $status" unread ;; esac
   if [ "$status" = "done" ]; then
     local i
     # "finding" (perfil security) e veredito final do check, nao "pendente".
@@ -2050,6 +2076,7 @@ wait_for_reset() {
   warn "Espera $LIMIT_WAITS/$MAX_LIMIT_WAITS — aguardando $(format_duration "$wait_secs") ate retomar a MESMA fase..."
 
   meta_set status waiting
+  orca_note "limite de uso, retoma em $(format_duration "$wait_secs")"
   local remaining=$wait_secs chunk
   while [ "$remaining" -gt 0 ]; do
     chunk=60
@@ -2061,6 +2088,7 @@ wait_for_reset() {
   done
   meta_set status running
   state_meta activity "retomando a fase"
+  orca_note "fase $(meta_get phase_cur 2>/dev/null || true) retomada apos o limite de uso"
 
   success "Reset provavelmente concluido. Retomando execucao."
 }
@@ -2797,6 +2825,7 @@ run_phase() {
   export RALPH_PHASE_TITLE="$phase_title"
   export RALPH_PHASE_NUM="$phase_num"
   export RALPH_PHASE_TOTAL="$total"
+  PHASE_SEQ="$seq"
   CURRENT_PHASE_FILE="$phase_file"
 
   LIMIT_WAITS=0
@@ -4783,6 +4812,7 @@ run_phase_security() {
   export RALPH_PHASE_TITLE="$phase_title"
   export RALPH_PHASE_NUM="$phase_num"
   export RALPH_PHASE_TOTAL="$total"
+  PHASE_SEQ="$seq"
   CURRENT_PHASE_FILE="$phase_file"
 
   LIMIT_WAITS=0
@@ -5044,6 +5074,7 @@ stop_dashboard() {
 # sem cursor.
 on_exit() {
   local code=$?
+  case "$(meta_get status 2>/dev/null || true)" in running|waiting) orca_note "interrompido" end ;; esac
   if [ "$(meta_get status 2>/dev/null || true)" = "running" ]; then
     meta_set status failed
     meta_set ended "$(date +%s)"
@@ -5080,7 +5111,8 @@ main() {
   start_dashboard
 
   local total_phases
-  total_phases=$(manifest_entries | wc -l)
+  # tr: o wc do BSD alinha o numero com espacos, que vazavam para RALPH_PHASE_TOTAL.
+  total_phases=$(manifest_entries | wc -l | tr -d ' ')
 
   if [ "$total_phases" -eq 0 ]; then
     fail "Nenhuma fase extraida de $INPUT_FILE."
@@ -5204,7 +5236,13 @@ main() {
   meta_set ended "$end_time"
   meta_set activity ""
   meta_set gate ""
-  if [ ${#failed_phases[@]} -eq 0 ]; then meta_set status finished; else meta_set status failed; fi
+  if [ ${#failed_phases[@]} -eq 0 ]; then
+    meta_set status finished
+    orca_note "concluido em $(format_duration "$total_duration")" end
+  else
+    meta_set status failed
+    orca_note "falhou: ${#failed_phases[@]} fase(s)" end
+  fi
   # O live.tsv e da sessao, nao do run: mante-lo faria o painel exibir para
   # sempre a ultima acao de uma sessao que ja terminou.
   : > "$LIVE_STATE"
