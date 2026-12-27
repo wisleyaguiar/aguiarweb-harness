@@ -389,6 +389,7 @@ Projeto Laravel Sail: a suite roda **dentro do container** (`vendor/bin/sail tes
 | `RALPH_ROUTE_MODEL` | O modelo que decide: `haiku` no claude; `gpt-6-luna` (openai) ou `jev-latest` (jev) na API |
 | `RALPH_ISOLATE` | Só claude. `1` (default): as sessões ignoram a sua config de `~/.claude/` (veja abaixo). `0`: carrega tudo, como antes |
 | `RALPH_CODE_MODE` | Só claude. `1`: as sessões de implementação rodam em [Code Mode](https://code.claude.com/docs/en/code-mode), em que o Claude escreve JavaScript que faz várias chamadas de ferramenta de uma vez. Experimental e desligado por padrão; testado no Claude Code 2.1.334. Se o Code Mode não ligar, o ralph avisa e a sessão usa as ferramentas comuns |
+| `RALPH_ORCA` | Dentro de um terminal do [Orca](https://github.com/stablyai/orca), o progresso vai para o título do painel e o comentário do workspace (veja [Orca](#orca)). `0`: desliga. Default `1` |
 | `RALPH_PROFILE` | Igual a `--profile` |
 | `RALPH_POC_TIMEOUT` | Segundos por prova de conceito no perfil security (default: 180) |
 | `RALPH_DEPS_TIMEOUT` | Segundos do `deps-audit.sh` no preflight do perfil security (default: 600) |
@@ -451,6 +452,24 @@ A decisão fica em `.phases/routing.tsv` e vale enquanto o documento de fases n�
 Trabalho interno em `.phases/` (registrado em `.git/info/exclude`, sem tocar o `.gitignore` do projeto): fases quebradas, prompts, logs, manifest e `.progress`. O progresso sobrevive entre execuções, mas só vale para o **mesmo input** (stamp sha256) — documento de fases alterado zera o progresso.
 
 Exit code: `0` = todas as fases verdes; `1` = alguma falhou ou abortou.
+
+### Orca
+
+Quando o ralph roda num terminal do [Orca](https://github.com/stablyai/orca), ele mostra o progresso ali pela CLI `orca`. Fora do Orca nada muda.
+
+| Quando | Título do painel | Comentário do workspace | Ponto de não lido |
+|---|---|---|---|
+| Uma fase começa | `ralph · [2/7] fase 2 · <título>` | mesmo texto | — |
+| Uma fase falha ou fica bloqueada | `ralph · fase 2: failed` | mesmo texto | aceso |
+| O limite de uso pausa o run | `ralph · limite de uso, retoma em 12m 0s` | mesmo texto | — |
+| O run retoma depois do limite | `ralph · fase 2 retomada apos o limite de uso` | mesmo texto | — |
+| O run termina ou é interrompido | volta ao título automático | `ralph · concluido em 41m 12s`, `falhou: 2 fase(s)` ou `interrompido` | aceso |
+
+- O comentário do workspace é **sobrescrito**. Se você guarda notas ali, use `RALPH_ORCA=0`.
+- Só liga quando `ORCA_TERMINAL_HANDLE` existe (o Orca define nos terminais dele) e o `orca` está no `PATH`.
+- O projeto pode ficar em qualquer pasta. O comentário exige que essa pasta seja um workspace que o Orca conhece; em outra pasta só o título do painel muda.
+- Uma chamada ao `orca` que falha nunca para o run.
+- O painel de agentes do próprio Orca só mostra `working`, `blocked`, `waiting` e `done`, então fases e tasks não cabem ali. Para a visão completa, rode o `ralph-watch.sh` num painel dividido.
 
 ### Perfil security (`--profile security`) — auditoria de segurança, etapa 3
 

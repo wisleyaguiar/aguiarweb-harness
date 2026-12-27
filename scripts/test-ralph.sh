@@ -15,6 +15,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RALPH="${RALPH_BIN:-$ROOT/scripts/ralph.sh}"
 ONLY="${1:-}"
 
+# Rodando dentro de um terminal do Orca, o ralph chamaria o `orca` de verdade e
+# mexeria no painel de quem roda a suite. So o caso orca-notify religa.
+export RALPH_ORCA=0
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -3418,6 +3422,45 @@ if case_enabled stop-mid-session; then
   for _ in $(seq 1 15); do [ -f "$d/state/engine_term" ] && break; sleep 0.2; done
   assert_contains "$d/snap.tsv" "$(printf 'META\tstatus\tfailed')" "ate 3 s depois do TERM o run.tsv ja diz failed"
   if [ -f "$d/state/engine_term" ]; then ok "a sessao recebeu TERM (nao fica orfa editando o repo)"; else bad "a sessao recebeu TERM (nao fica orfa editando o repo)"; fi
+fi
+
+# ---------------------------------------------------------------------------
+# Orca: dentro de um terminal do Orca o progresso vai para o titulo do painel e
+# o comentario do workspace; fora dele, ou com RALPH_ORCA=0, o orca nao e chamado.
+# ---------------------------------------------------------------------------
+if case_enabled orca-notify; then
+  header "orca: progresso no titulo do painel e no comentario do workspace"
+  make_orca() { printf '#!/usr/bin/env bash\necho "$*" >> "$MOCK_STATE/orca_calls"\n' > "$1/bin/orca"; chmod +x "$1/bin/orca"; }
+
+  d=$(new_case orca-notify); make_orca "$d"
+  rc=$(RALPH_ORCA=1 ORCA_TERMINAL_HANDLE=term_x run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh")
+  f="$d/state/orca_calls"
+  assert_eq 0 "$rc" "exit 0"
+  assert_eq 1 "$(grep -c '^terminal set-pane-title --terminal term_x --title ralph · \[1/2\] fase 1 · ' "$f")" "fase 1 no titulo do painel"
+  assert_eq 1 "$(grep -c '^worktree set --worktree current --comment ralph · \[2/2\] fase 2 · ' "$f")" "fase 2 no comentario do workspace"
+  assert_eq "terminal set-pane-title --terminal term_x --title " "$(grep '^terminal' "$f" | tail -1)" "no fim o titulo volta ao automatico"
+  case "$(tail -1 "$f")" in
+    "worktree set --worktree current --comment ralph · concluido em "*" --unread") ok "comentario final marca o workspace como nao lido" ;;
+    *) bad "comentario final marca o workspace como nao lido (veio '$(tail -1 "$f")')" ;;
+  esac
+
+  d=$(new_case orca-notify-off); make_orca "$d"
+  RALPH_ORCA=0 ORCA_TERMINAL_HANDLE=term_x run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" > /dev/null
+  if [ -f "$d/state/orca_calls" ]; then bad "RALPH_ORCA=0 nao chama o orca"; else ok "RALPH_ORCA=0 nao chama o orca"; fi
+
+  d=$(new_case orca-notify-outside); make_orca "$d"
+  RALPH_ORCA=1 ORCA_TERMINAL_HANDLE="" run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" > /dev/null
+  if [ -f "$d/state/orca_calls" ]; then bad "fora do Orca nao chama o orca"; else ok "fora do Orca nao chama o orca"; fi
+
+  d=$(new_case orca-notify-limit); make_orca "$d"
+  RALPH_ORCA=1 ORCA_TERMINAL_HANDLE=term_x run_ralph "$d" limit-generic --engine codex --test-cmd "$d/test.sh" --max-cycles 1 > /dev/null
+  assert_contains "$d/state/orca_calls" "--title ralph · limite de uso, retoma em " "limite de uso no titulo"
+  assert_contains "$d/state/orca_calls" "--title ralph · fase 1 retomada apos o limite de uso" "retomada no titulo"
+
+  # orca que falha (app fechado) nao derruba o run.
+  d=$(new_case orca-notify-broken); printf '#!/usr/bin/env bash\nexit 1\n' > "$d/bin/orca"; chmod +x "$d/bin/orca"
+  rc=$(RALPH_ORCA=1 ORCA_TERMINAL_HANDLE=term_x run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh")
+  assert_eq 0 "$rc" "orca falhando: exit 0"
 fi
 
 # ---------------------------------------------------------------------------

@@ -393,6 +393,7 @@ Laravel Sail projects: the suite runs **inside the container** (`vendor/bin/sail
 | `RALPH_ROUTE_MODEL` | The model that decides: `haiku` on claude; `gpt-6-luna` (openai) or `jev-latest` (jev) on the API |
 | `RALPH_ISOLATE` | Claude only. `1` (default): sessions skip your `~/.claude/` config (see below). `0`: load it, as before |
 | `RALPH_CODE_MODE` | Claude only. `1`: implementation sessions run in [Code Mode](https://code.claude.com/docs/en/code-mode), where Claude writes JavaScript that makes several tool calls in one step. Experimental and off by default; tested on Claude Code 2.1.334. If Code Mode doesn't start, ralph warns and the session uses the ordinary tools |
+| `RALPH_ORCA` | Inside an [Orca](https://github.com/stablyai/orca) terminal, progress goes to the pane title and the workspace comment (see [Orca](#orca)). `0`: off. Default `1` |
 | `RALPH_PROFILE` | Same as `--profile` |
 | `RALPH_POC_TIMEOUT` | Seconds per proof of concept in the security profile (default: 180) |
 | `RALPH_DEPS_TIMEOUT` | Seconds for `deps-audit.sh` in the security profile preflight (default: 600) |
@@ -455,6 +456,24 @@ The decision is saved in `.phases/routing.tsv` and holds while the phase documen
 Internal work lives in `.phases/` (registered in `.git/info/exclude`, without touching the project's `.gitignore`): split phases, prompts, logs, manifest, and `.progress`. Progress survives across runs, but only for the **same input** (sha256 stamp) — a changed phase document resets progress.
 
 Exit code: `0` = all phases green; `1` = some phase failed or aborted.
+
+### Orca
+
+When ralph runs in a terminal of [Orca](https://github.com/stablyai/orca), it shows its progress there through the `orca` CLI. Outside Orca nothing changes.
+
+| When | Pane title | Workspace comment | Unread dot |
+|---|---|---|---|
+| A phase starts | `ralph · [2/7] fase 2 · <title>` | same text | — |
+| A phase fails or is blocked | `ralph · fase 2: failed` | same text | on |
+| A usage limit pauses the run | `ralph · limite de uso, retoma em 12m 0s` | same text | — |
+| The run resumes after the limit | `ralph · fase 2 retomada apos o limite de uso` | same text | — |
+| The run ends or is interrupted | back to the automatic title | `ralph · concluido em 41m 12s`, `falhou: 2 fase(s)` or `interrompido` | on |
+
+- The workspace comment is **overwritten**. If you keep notes there, set `RALPH_ORCA=0`.
+- It is on only when `ORCA_TERMINAL_HANDLE` is set (Orca sets it in its terminals) and `orca` is in the `PATH`.
+- The project can live in any folder. The comment needs that folder to be a workspace Orca knows; in any other folder only the pane title changes.
+- A failing `orca` call never stops the run.
+- Orca's own agent panel shows only `working`, `blocked`, `waiting`, and `done`, so phases and tasks don't fit there. For the full view, run `ralph-watch.sh` in a split pane.
 
 ### Security profile (`--profile security`) — security audit, stage 3
 
