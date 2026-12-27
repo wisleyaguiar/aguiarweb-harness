@@ -4,6 +4,8 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-27
+
 ### Added
 
 - `ralph.sh` in an [Orca](https://github.com/stablyai/orca) terminal: the current phase goes to the pane title and the workspace comment, and a failed phase or the end of the run marks the workspace unread. It overwrites the workspace comment; `RALPH_ORCA=0` turns it off. Outside Orca nothing changes.
