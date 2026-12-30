@@ -97,7 +97,7 @@ if [ "$name" = "claude" ]; then
       --setting-sources) iso+="ss=$2 "; shift 2 ;;
       --strict-mcp-config) iso+="strict "; shift ;;
       --mcp-config) iso+="mcp=$2 "; shift 2 ;;
-      --settings) iso+="settings "; settings="$2"; printf '%s' "$2" > "$state/claude_settings"; shift 2 ;;
+      --settings) iso+="settings "; settings="$2"; printf '%s\n' "$2" >> "$state/claude_settings"; shift 2 ;;
       *) shift ;;
     esac
   done
@@ -3316,8 +3316,8 @@ fi
 
 # ---------------------------------------------------------------------------
 # 51. Engine claude isolado do ~/.claude do usuario em toda chamada (rota,
-#     implementacao, verificador); .mcp.json do projeto entra; RALPH_ISOLATE=0
-#     desliga.
+#     implementacao, verificador, seguranca); .mcp.json do projeto entra;
+#     RALPH_ISOLATE=0 desliga.
 # ---------------------------------------------------------------------------
 if case_enabled claude-isolate; then
   header "51. sessoes claude isoladas da config do usuario"
@@ -3329,8 +3329,26 @@ if case_enabled claude-isolate; then
   assert_eq 2 "$(grep -c '^impl ' "$f")" "implementacao chamada por fase"
   assert_eq 2 "$(grep -c '^verify ' "$f")" "verificador chamado por fase"
   assert_eq 0 "$(grep -vc ' ss=project,local strict settings $' "$f")" "toda chamada com --setting-sources project,local --strict-mcp-config e o sail-guard"
-  assert_eq '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"'"$ROOT"'/scripts/sail-guard.sh\""}]}]}}' \
-    "$(cat "$d/state/claude_settings")" "--settings registra o sail-guard ao lado do ralph.sh"
+  # O ~/.claude tambem e achado subindo as pastas: so o claudeMdExcludes corta.
+  excl="\"claudeMdExcludes\":[\"$HOME/.claude/CLAUDE.md\",\"$HOME/.claude/rules/**\"]"
+  hook='"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"'"$ROOT"'/scripts/sail-guard.sh\""}]}]}'
+  assert_eq "{$excl,$hook}" "$(sort -u "$d/state/claude_settings")" "toda chamada: --settings com a exclusao do ~/.claude e o sail-guard"
+
+  # HOME com aspas: o JSON continua valido e o caminho volta inteiro.
+  d=$(new_case claude-isolate-home)
+  HOME="$d/ho\"me" run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
+  assert_eq "$d/ho\"me/.claude/CLAUDE.md $d/ho\"me/.claude/rules/**" \
+    "$(head -n 1 "$d/state/claude_settings" | jq -r '.claudeMdExcludes | join(" ")')" "--settings e JSON valido com os dois caminhos do HOME"
+
+  d=$(new_case claude-isolate-noguard)
+  mkdir "$d/tools" && cp "$RALPH" "$d/tools/ralph.sh"
+  CASE_RALPH="$d/tools/ralph.sh" run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
+  assert_eq "{$excl}" "$(sort -u "$d/state/claude_settings")" "sem sail-guard.sh: a exclusao continua"
+
+  d=$(new_sec_case claude-isolate-sec)
+  run_ralph "$d" sec-confirmed --engine claude --profile security > /dev/null
+  assert_eq "{$excl,$hook}" "$(sort -u "$d/state/claude_settings")" "perfil security: toda chamada com a exclusao"
+  assert_eq "$(wc -l < "$d/state/claude_iso")" "$(wc -l < "$d/state/claude_settings")" "perfil security: nenhuma chamada sem --settings"
 
   d=$(new_case claude-isolate-mcp)
   echo '{"mcpServers":{}}' > "$d/repo/.mcp.json"
@@ -3343,14 +3361,15 @@ if case_enabled claude-isolate; then
   CASE_ISOLATE=0 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
   f="$d/state/claude_iso"
   assert_eq 5 "$(grep -c ' none$' "$f")" "RALPH_ISOLATE=0: nenhuma flag de isolamento"
+  test ! -f "$d/state/claude_settings" && ok "RALPH_ISOLATE=0: sem exclusao" || bad "RALPH_ISOLATE=0: sem exclusao"
 
-  # RALPH_CODE_MODE=1: env no mesmo --settings do hook, so na implementacao.
+  # RALPH_CODE_MODE=1: env no mesmo --settings da exclusao e do hook, so na
+  # implementacao.
   d=$(new_case claude-code-mode)
   CASE_CODE_MODE=1 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
-  hook='"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"\"'"$ROOT"'/scripts/sail-guard.sh\""}]}]}'
-  assert_eq "{$hook,\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}}" \
-    "$(cat "$d/state/claude_settings_impl")" "RALPH_CODE_MODE=1: implementacao leva hook e env num so --settings"
-  assert_eq "{$hook}" "$(cat "$d/state/claude_settings_verify")" "RALPH_CODE_MODE=1: verificador sem Code Mode"
+  assert_eq "{$excl,$hook,\"env\":{\"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE\":\"1\"}}" \
+    "$(cat "$d/state/claude_settings_impl")" "RALPH_CODE_MODE=1: implementacao leva exclusao, hook e env num so --settings"
+  assert_eq "{$excl,$hook}" "$(cat "$d/state/claude_settings_verify")" "RALPH_CODE_MODE=1: verificador sem Code Mode"
 
   d=$(new_case claude-code-mode-noiso)
   CASE_CODE_MODE=1 CASE_ISOLATE=0 run_ralph "$d" ok --engine claude --test-cmd "$d/test.sh" --route auto > /dev/null
