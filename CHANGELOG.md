@@ -4,6 +4,8 @@ All notable changes to bc-harness are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-30
+
 ### Fixed
 
 - `ralph.sh` (claude engine): an isolated session no longer reads `~/.claude/CLAUDE.md` and `~/.claude/rules/` when the project sits under your home directory. `--setting-sources project,local` did not cut them, because Claude Code also looks for `CLAUDE.md` and `.claude/` in every folder above the project. ralph now passes both paths as `claudeMdExcludes` in `--settings`, in every claude session (implementation, verifier, route decision, and security). In a real run, global rules named an agent that the session did not have, and all 9 phases hit `Agent type 'revisor' not found`. Global rules and agents don't apply in ralph: if a phase needs one, put the rule in the project's `CLAUDE.md` and the agent in the project's `.claude/agents/`. The project's `CLAUDE.md`, `.claude/`, and auto memory (`MEMORY.md`) still load. `RALPH_ISOLATE=0` still loads everything.
