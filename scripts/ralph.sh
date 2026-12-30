@@ -142,9 +142,10 @@
 #                            (openai) ou jev-latest (jev) na API
 #   RALPH_ISOLATE            so claude. 1 (default): a sessao nao le o
 #                            ~/.claude do usuario (plugins, MCP, hooks,
-#                            settings, CLAUDE.md); vale so a config do
-#                            projeto, o .mcp.json da raiz quando existe e o
-#                            sail-guard.sh ao lado deste script. 0: le tudo
+#                            settings, agentes, CLAUDE.md, rules); vale so a
+#                            config do projeto, o .mcp.json da raiz quando
+#                            existe e o sail-guard.sh ao lado deste script. A
+#                            memoria automatica do projeto continua. 0: le tudo
 #   RALPH_CODE_MODE          so claude. 1: a sessao de implementacao roda em
 #                            Code Mode (experimental; testado no Claude
 #                            Code 2.1.334). Default: 0
@@ -2403,19 +2404,25 @@ run_engine() {
     [ -n "$R_MODEL" ] && route_args+=(--model "$R_MODEL")
     [ -n "$R_EFFORT" ] && route_args+=(--effort "$R_EFFORT")
   fi
-  # Sessao claude isolada do ~/.claude do usuario: sem plugins, MCP, hooks e
-  # CLAUDE.md de usuario (centenas de ferramentas e regras que nao sao do
-  # projeto). O CLAUDE.md e o .claude/settings*.json do projeto continuam.
+  # Sessao claude isolada do ~/.claude do usuario: sem plugins, MCP, hooks,
+  # agentes, CLAUDE.md e rules de usuario (centenas de ferramentas e regras que
+  # nao sao do projeto). O CLAUDE.md e o .claude/ do projeto continuam, e a
+  # memoria automatica dele (MEMORY.md) tambem.
   # Checado a cada sessao: uma fase pode criar o .mcp.json.
   local iso_args=() settings=""
   if [ "${RALPH_ISOLATE:-1}" != "0" ]; then
     iso_args=(--setting-sources "project,local" --strict-mcp-config)
     [ -f .mcp.json ] && iso_args+=(--mcp-config .mcp.json)
+    # --setting-sources nao basta com o projeto dentro do $HOME: o CLI procura
+    # CLAUDE.md e .claude/ em cada pasta acima e acha o ~/.claude.
+    local user_dir
+    user_dir="$(json_escape "${HOME:-}/.claude")"
+    settings="\"claudeMdExcludes\":[\"$user_dir/CLAUDE.md\",\"$user_dir/rules/**\"]"
     # O hook sail-guard do bc-harness vem do plugin, que o isolamento corta:
     # volta por --settings quando o script esta ao lado deste.
     local guard
     guard="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/sail-guard.sh"
-    [ -x "$guard" ] && settings="\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"$(json_escape "$guard")\\\"\"}]}]}"
+    [ -x "$guard" ] && settings+=",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"$(json_escape "$guard")\\\"\"}]}]}"
   fi
   # Code Mode (experimental): em `claude -p` so liga pelo bloco env do
   # --settings; a variavel no shell e ignorada. So na implementacao.
